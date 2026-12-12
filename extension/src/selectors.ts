@@ -17,7 +17,7 @@ export const SELECTORS = {
   /** Поле ввода. */
   input: ['div[role="textbox"][contenteditable="true"]', 'div[contenteditable="true"][data-lexical-editor]'],
   /** Лента открытого чата. */
-  main: ['div[role="main"]'],
+  main: ['[role="main"]', 'main'],
 } as const;
 
 export const AUTHOR_LABEL_PREFIX = 'React to message from ';
@@ -54,7 +54,7 @@ export async function waitFor<T>(what: string, probe: () => T | null | undefined
 
 /** Элемент списка чатов: кнопка шириной со строку списка, с аватаркой и минимум двумя строками текста. */
 export function isThreadItem(el: HTMLElement): boolean {
-  if (el.closest('div[role="main"]')) return false;
+  if (el.closest('[role="main"], main')) return false;
   const r = el.getBoundingClientRect();
   return r.width >= 250 && r.height >= 50 && r.height <= 110 && !!el.querySelector('img') && queryAll('text', el).length >= 2;
 }
