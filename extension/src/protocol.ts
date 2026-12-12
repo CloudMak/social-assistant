@@ -1,0 +1,77 @@
+// Формат сообщений между workflow-сервисом и расширением.
+// Должен совпадать с SocialAssistant.Contracts (C#).
+
+export const COMMANDS_QUEUE = '/queue/ext.commands';
+export const EVENTS_QUEUE = '/queue/ext.events';
+
+export type CommandType = 'ping' | 'read_chats' | 'read_messages' | 'send_message' | 'set_tracked';
+
+export interface Command {
+  type: CommandType;
+  correlationId: string;
+  payload?: unknown;
+}
+
+export interface ReadMessagesArgs {
+  threadId: string;
+  limit: number;
+}
+
+export interface SendMessageArgs {
+  threadId: string;
+  text: string;
+}
+
+/** Полный список отслеживаемых тредов: workflow присылает при старте расширения и после каждого изменения. */
+export interface SetTrackedArgs {
+  threadIds: string[];
+}
+
+/** Нажатие кнопки у чата в списке: добавить/убрать из отслеживаемых. */
+export interface TrackToggle {
+  threadId: string;
+  title: string;
+  track: boolean;
+}
+
+export interface ChatInfo {
+  threadId: string;
+  title: string;
+}
+
+export interface ChatMessage {
+  fromMe: boolean;
+  text: string;
+}
+
+export interface ReadMessagesResult {
+  threadId: string;
+  title: string;
+  messages: ChatMessage[];
+}
+
+/** Ответ на команду (type = "result") или самостоятельное событие расширения. */
+export interface ExtEvent {
+  type: 'result' | 'selector_broken' | 'extension_started' | 'track_toggle';
+  correlationId?: string;
+  ok?: boolean;
+  error?: string;
+  payload?: unknown;
+}
+
+/** Сообщения между background и content script. */
+export type ContentRequest =
+  | { cmd: 'ping' }
+  | { cmd: 'read_chats' }
+  | { cmd: 'read_messages'; limit: number }
+  | { cmd: 'send_message'; text: string };
+
+/** content script → background. */
+export type BackgroundRequest = { cmd: 'track_toggle'; toggle: TrackToggle };
+
+/** chrome.storage.local: ключ со списком отслеживаемых threadId. */
+export const TRACKED_KEY = 'trackedThreadIds';
+
+export type ContentResponse =
+  | { ok: true; data?: unknown }
+  | { ok: false; error: string; selector?: string };

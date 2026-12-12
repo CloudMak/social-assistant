@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "Social Assistant",
+  "version": "0.1.0",
+  "description": "Исполнитель команд workflow-сервиса в Instagram Web.",
+  "minimum_chrome_version": "120",
+  "permissions": ["tabs", "storage", "alarms", "scripting"],
+  "host_permissions": ["https://www.instagram.com/*"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "content_scripts": [
+    {
+      "matches": ["https://www.instagram.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "options_page": "options.html"
+}

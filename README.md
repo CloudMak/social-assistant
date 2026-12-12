@@ -1,12 +1,48 @@
 # SocialAssistant
 
-Ассистент для поддержания диалогов в Instagram: отслеживает выбранные чаты, отвечает и инициирует сообщения с помощью ИИ (OpenAI), уведомляет владельца в Telegram.
+Ассистент для поддержания диалогов в Instagram: отслеживает выбранные чаты, отвечает и пишет первым с помощью OpenAI, уведомляет владельца в Telegram.
 
-Стек: .NET, Docker, RabbitMQ (+ `rabbitmq_web_stomp`), Chrome Extension (MV3, `@stomp/stompjs`), OpenAI.
+Описание и технические детали: Notion, страница **SA**.
 
-Компоненты:
-- `TelegramBot` (.NET) — уведомления владельцу и команды (управление чатами, рассылки).
-- `extension` (Chrome) — workflow: каждые 5–10 минут читает чаты в web-версии Instagram и пишет сообщения. Связь с RabbitMQ через Web STOMP, durable-очередь `/queue/ext.commands`, `ack: client-individual`.
-- RabbitMQ — команды Bot → Extension (`ext.commands`), уведомления Extension → Bot (`bot.notifications`).
+## Компоненты
 
-План: [docs/plan.md](docs/plan.md).
+| Папка | Что это |
+|---|---|
+| `src/SocialAssistant.Workflow` | .NET-сервис: цикл по чатам, логика, PostgreSQL, OpenAI |
+| `src/SocialAssistant.TelegramBot` | .NET-сервис: команды владельца и уведомления |
+| `src/SocialAssistant.Contracts` | Общие сообщения и обёртка RabbitMQ |
+| `extension` | Chrome-расширение (MV3): читает и пишет в Instagram Web, кнопки «+ ИИ» в списке чатов |
+| `infra/rabbitmq` | Плагины RabbitMQ и скрипт создания очередей и пользователя расширения |
+
+## Запуск (Mac)
+
+1. Настройки:
+   ```bash
+   cp .env.example .env
+   ```
+   Заполнить пароли, `OPENAI_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_OWNER_CHAT_ID`.
+   Свой chat id: напиши боту `/start`, бот запишет id в лог (`docker compose logs telegrambot`).
+2. Сервисы:
+   ```bash
+   docker compose up -d --build
+   ```
+3. Расширение:
+   ```bash
+   cd extension && npm install && npm run build
+   ```
+   Chrome → `chrome://extensions` → режим разработчика → «Загрузить распакованное» → `extension/dist`.
+   В настройках расширения: `ws://localhost:15674/ws`, логин и пароль `RABBITMQ_EXT_*` из `.env`.
+4. Открыть instagram.com/direct, нажать «+ ИИ» у нужных чатов. По умолчанию включён dry-run: черновики приходят в Telegram. Отправка: `/dryrun off`.
+
+## Команды Telegram
+
+`/status`, `/chats`, `/track`, `/untrack`, `/broadcast`, `/interval 10s 10m`, `/pause`, `/resume`, `/dryrun on|off`, `/addq`, `/questions`.
+
+## Проверка
+
+```bash
+dotnet test src/SocialAssistant.slnx
+```
+```bash
+cd extension && npm run typecheck && node ../scripts/smoke-test.mjs
+```

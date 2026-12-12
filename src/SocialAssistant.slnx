@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="SocialAssistant.Contracts/SocialAssistant.Contracts.csproj" />
+  <Project Path="SocialAssistant.TelegramBot/SocialAssistant.TelegramBot.csproj" />
+  <Project Path="SocialAssistant.Tests/SocialAssistant.Tests.csproj" />
+  <Project Path="SocialAssistant.Workflow/SocialAssistant.Workflow.csproj" />
+</Solution>

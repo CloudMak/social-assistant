@@ -7,3 +7,5 @@ obj/
 .env
 appsettings.*.local.json
 secrets/
+node_modules/
+extension/dist/
