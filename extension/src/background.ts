@@ -12,6 +12,8 @@ import {
   type ContentRequest,
   type ContentResponse,
   type ExtEvent,
+  type LogEntry,
+  type LogLevelName,
   type ReadMessagesArgs,
   type SendMessageArgs,
   type SetTrackedArgs,
@@ -31,6 +33,29 @@ let connection: HubConnection | null = null;
 let starting = false;
 let queue: Promise<void> = Promise.resolve();
 
+// Логи копятся, пока нет соединения, и уходят в workflow после подключения.
+const pendingLogs: LogEntry[] = [];
+function log(level: LogLevelName, message: string, source: LogEntry['source'] = 'background'): void {
+  if (source === 'background') console[level](`[SA] ${message}`);
+  pendingLogs.push({ level, source, message: message.slice(0, 2000) });
+  if (pendingLogs.length > 100) pendingLogs.shift();
+  void flushLogs();
+}
+async function flushLogs(): Promise<void> {
+  while (pendingLogs.length && connection?.state === HubConnectionState.Connected) {
+    const entry = pendingLogs[0];
+    try {
+      await connection.invoke(HUB_EVENT, { type: 'log', payload: entry } satisfies ExtEvent);
+      pendingLogs.shift();
+    } catch {
+      return;
+    }
+  }
+}
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+self.addEventListener('error', (e) => log('error', `uncaught: ${(e as ErrorEvent).message}`));
+self.addEventListener('unhandledrejection', (e) => log('error', `unhandled rejection: ${errText((e as PromiseRejectionEvent).reason)}`));
+
 async function loadConfig(): Promise<Config> {
   const stored = await chrome.storage.local.get(['serverUrl', 'token']);
   // Пустые поля в настройках не перекрывают значения из сборки.
@@ -44,7 +69,7 @@ async function connect(): Promise<void> {
   try {
     const cfg = await loadConfig();
     if (!cfg.token) {
-      console.warn('[SA] token is not set: rebuild with .env or open extension options');
+      log('warn', 'token is not set: rebuild with .env or open extension options');
       return;
     }
     connection = new HubConnectionBuilder()
@@ -62,15 +87,18 @@ async function connect(): Promise<void> {
     connection.on(HUB_COMMAND, (cmd: Command) => {
       queue = queue.then(() => onCommand(cmd));
     });
-    connection.onreconnected(() => void setConnected(true));
+    connection.onreconnected(() => {
+      log('info', 'reconnected');
+      void setConnected(true);
+    });
     connection.onreconnecting(() => void setConnected(false));
     connection.onclose(() => void setConnected(false));
 
     await connection.start();
-    console.info('[SA] connected');
     await setConnected(true);
+    log('info', `connected, version ${chrome.runtime.getManifest().version}`);
   } catch (e) {
-    console.warn('[SA] connect failed, retry in 5s', e);
+    console.warn('[SA] connect failed, retry in 5s', e); // в workflow не отправить: соединения нет
     connection = null;
     setTimeout(() => void connect(), 5000);
   } finally {
@@ -88,11 +116,14 @@ async function send(event: ExtEvent): Promise<void> {
 }
 
 async function onCommand(cmd: Command): Promise<void> {
+  const started = Date.now();
   try {
     const payload = await execute(cmd);
+    if (cmd.type !== 'ping') log('info', `${cmd.type} ok in ${Date.now() - started} ms`);
     await send({ type: 'result', correlationId: cmd.correlationId, ok: true, payload });
   } catch (e) {
-    const error = e instanceof Error ? e.message : String(e);
+    const error = errText(e);
+    log('warn', `${cmd.type} failed in ${Date.now() - started} ms: ${error}`);
     const selector = (e as { selector?: string }).selector;
     await send({ type: 'result', correlationId: cmd.correlationId, ok: false, error }).catch(() => {});
     if (selector) await send({ type: 'selector_broken', payload: { selector, command: cmd.type, error } }).catch(() => {});
@@ -177,6 +208,7 @@ async function askContent(tabId: number, req: ContentRequest): Promise<unknown> 
     return false;
   };
   if (!(await ping())) {
+    log('info', `content script missing in tab ${tabId}, reloading tab`);
     await chrome.tabs.reload(tabId);
     await waitTabComplete(tabId);
     await ping();
@@ -189,6 +221,10 @@ async function askContent(tabId: number, req: ContentRequest): Promise<unknown> 
 // Кнопка «+ ИИ» в списке чатов: сразу меняем локальный список (оптимистично)
 // и сообщаем workflow-сервису; он сохранит в БД и пришлёт итоговый список через set_tracked.
 chrome.runtime.onMessage.addListener((req: BackgroundRequest, _sender, sendResponse) => {
+  if (req.cmd === 'log') {
+    log(req.level, req.message, 'content');
+    return false;
+  }
   if (req.cmd !== 'track_toggle') return false;
   void (async () => {
     try {
@@ -201,7 +237,8 @@ chrome.runtime.onMessage.addListener((req: BackgroundRequest, _sender, sendRespo
       await chrome.storage.local.set({ [TRACKED_KEY]: [...ids] });
       sendResponse({ ok: true });
     } catch (e) {
-      sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) });
+      log('warn', `track_toggle failed: ${errText(e)}`);
+      sendResponse({ ok: false, error: errText(e) });
     }
   })();
   return true;

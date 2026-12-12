@@ -54,7 +54,7 @@ export interface ReadMessagesResult {
 
 /** Ответ на команду (type = "result") или самостоятельное событие расширения. */
 export interface ExtEvent {
-  type: 'result' | 'selector_broken' | 'extension_started' | 'track_toggle';
+  type: 'result' | 'selector_broken' | 'extension_started' | 'track_toggle' | 'log';
   correlationId?: string;
   ok?: boolean;
   error?: string;
@@ -69,7 +69,24 @@ export type ContentRequest =
   | { cmd: 'send_message'; text: string };
 
 /** content script → background. */
-export type BackgroundRequest = { cmd: 'track_toggle'; toggle: TrackToggle };
+export type BackgroundRequest =
+  | { cmd: 'track_toggle'; toggle: TrackToggle }
+  | { cmd: 'log'; level: LogLevelName; message: string };
+
+export type LogLevelName = 'info' | 'warn' | 'error';
+
+/** Лог расширения: пересылается в workflow-сервис (docker compose logs workflow). */
+export interface LogEntry {
+  level: LogLevelName;
+  source: 'background' | 'content';
+  message: string;
+}
+
+/** content script → background → workflow. Ошибки отправки игнорируются. */
+export function remoteLog(level: LogLevelName, message: string): void {
+  console[level](`[SA] ${message}`);
+  chrome.runtime.sendMessage({ cmd: 'log', level, message } satisfies BackgroundRequest).catch(() => {});
+}
 
 /** chrome.storage.local: ключ со списком отслеживаемых threadId. */
 export const TRACKED_KEY = 'trackedThreadIds';

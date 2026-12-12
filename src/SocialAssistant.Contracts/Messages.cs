@@ -33,6 +33,7 @@ public static class ExtEventTypes
     public const string Result = "result";
     public const string SelectorBroken = "selector_broken";
     public const string TrackToggle = "track_toggle";
+    public const string Log = "log";
 }
 
 public sealed record ReadMessagesArgs(string ThreadId, int Limit);
@@ -54,3 +55,6 @@ public sealed record SetTrackedArgs(List<string> ThreadIds);
 
 /// <summary>Нажатие кнопки «отслеживать» у чата в расширении.</summary>
 public sealed record TrackToggle(string ThreadId, string Title, bool Track);
+
+/// <summary>Строка лога расширения (background или content script).</summary>
+public sealed record ExtLogEntry(string Level, string Source, string Message);

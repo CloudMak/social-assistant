@@ -1,5 +1,5 @@
 // Content script: читает и пишет в DOM Instagram Web по запросу background.
-import type { ChatInfo, ChatMessage, ContentRequest, ContentResponse } from './protocol';
+import { remoteLog, type ChatInfo, type ChatMessage, type ContentRequest, type ContentResponse } from './protocol';
 import {
   AUTHOR_LABEL_PREFIX,
   SelectorError,
@@ -119,6 +119,8 @@ async function readMessages(limit: number): Promise<{ title: string; messages: C
   const raw = scanMessages(main);
   const me = await ownUsername(raw, main);
   const active = query('activeThreadItem');
+  const authors = [...new Set(raw.map((m) => m.author))];
+  remoteLog('info', `read_messages: ${raw.length} messages, authors [${authors.join(', ')}], me=${me ?? '?'}`);
   return {
     title: active ? itemTitle(active) : '',
     messages: raw.slice(-limit).map((m) => ({ fromMe: m.author === me, text: m.text })),

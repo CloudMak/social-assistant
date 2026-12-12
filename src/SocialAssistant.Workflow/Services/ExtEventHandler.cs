@@ -40,6 +40,14 @@ public sealed class ExtEventHandler(
                 break;
             }
 
+            case ExtEventTypes.Log when e.Payload is { } p:
+            {
+                var l = p.Deserialize<ExtLogEntry>(Json.Options)!;
+                var level = l.Level switch { "error" => LogLevel.Error, "warn" => LogLevel.Warning, _ => LogLevel.Information };
+                logger.Log(level, "[ext:{Source}] {Message}", l.Source, l.Message);
+                break;
+            }
+
             case ExtEventTypes.SelectorBroken:
                 await notifier.SendAsync($"🛠 Сломался селектор Instagram: <code>{Notifier.Esc(e.Payload?.ToString() ?? "")}</code>\nНужно поправить extension/src/selectors.ts", ct);
                 break;

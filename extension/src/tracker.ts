@@ -2,7 +2,7 @@
 // В списке нет id тредов, поэтому расширение запоминает «имя чата → id»:
 // когда открыт /direct/t/<id>, активный элемент списка (aria-pressed=true) даёт имя.
 // Если id чата ещё не известен, кнопка сначала открывает чат и берёт id из адреса.
-import { TRACKED_KEY, type BackgroundRequest, type ContentResponse } from './protocol';
+import { TRACKED_KEY, remoteLog, type BackgroundRequest, type ContentResponse } from './protocol';
 import { currentThreadId, itemTitle, query, threadItems } from './selectors';
 
 export const THREAD_MAP_KEY = 'threadMap';
@@ -85,6 +85,7 @@ async function toggle(item: HTMLElement): Promise<void> {
     const res = (await chrome.runtime.sendMessage(req)) as ContentResponse;
     if (!res.ok) alert(`Social Assistant: ${res.error}`);
   } catch (e) {
+    remoteLog('warn', `toggle "${title}" failed: ${e instanceof Error ? e.message : String(e)}`);
     alert(`Social Assistant: ${e instanceof Error ? e.message : String(e)}`);
   }
 }
