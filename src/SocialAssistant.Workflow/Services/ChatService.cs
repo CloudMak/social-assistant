@@ -122,9 +122,10 @@ public sealed class ChatService(
         logger.LogInformation("{Mode} {Kind} → {Chat}: {Text}", dryRun ? "DRAFT" : "SENT", kind, chat.Title, text);
     }
 
-    /// <summary>Лимит в сутки и тихие часы.</summary>
+    /// <summary>Лимит в сутки и тихие часы. В dry-run черновики идут в Telegram всегда.</summary>
     public async Task<bool> CanSendAsync(CancellationToken ct)
     {
+        if (await settings.IsDryRunAsync(ct)) return true;
         var hour = ai.LocalNow().Hour;
         var quiet = _o.QuietHoursStart > _o.QuietHoursEnd
             ? hour >= _o.QuietHoursStart || hour < _o.QuietHoursEnd
