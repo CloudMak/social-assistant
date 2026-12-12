@@ -1,32 +1,25 @@
 using System.Text.Json;
 using SocialAssistant.Contracts;
-using SocialAssistant.Workflow.Services;
 
-namespace SocialAssistant.Workflow.Workers;
+namespace SocialAssistant.Workflow.Services;
 
-/// <summary>Читает ext.events: ответы на команды и события расширения.</summary>
-public sealed class ExtEventsConsumer(
-    RabbitBus bus, ExtensionClient ext, IServiceScopeFactory scopes, Notifier notifier, ILogger<ExtEventsConsumer> logger)
-    : BackgroundService
+/// <summary>События от расширения: ответы на команды, кнопка «+ ИИ», сломанные селекторы.</summary>
+public sealed class ExtEventHandler(
+    ExtensionClient ext, IServiceScopeFactory scopes, Notifier notifier, ILogger<ExtEventHandler> logger)
 {
-    protected override Task ExecuteAsync(CancellationToken ct) =>
-        bus.SubscribeAsync<ExtEvent>(Queues.ExtEvents, HandleAsync, ct);
+    public async Task OnExtensionConnectedAsync(CancellationToken ct)
+    {
+        using var scope = scopes.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<TrackingService>().PushToExtensionAsync(ct);
+    }
 
-    private async Task HandleAsync(ExtEvent e, CancellationToken ct)
+    public async Task HandleAsync(ExtEvent e, CancellationToken ct)
     {
         switch (e.Type)
         {
             case ExtEventTypes.Result:
                 ext.Complete(e);
                 break;
-
-            case ExtEventTypes.ExtensionStarted:
-            {
-                logger.LogInformation("Extension connected");
-                using var scope = scopes.CreateScope();
-                await scope.ServiceProvider.GetRequiredService<TrackingService>().PushToExtensionAsync(ct);
-                break;
-            }
 
             case ExtEventTypes.TrackToggle when e.Payload is { } p:
             {

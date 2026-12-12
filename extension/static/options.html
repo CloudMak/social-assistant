@@ -4,13 +4,12 @@
 <style>body{font:14px system-ui;margin:24px;max-width:420px}label{display:block;margin:12px 0 4px}input{width:100%;padding:6px}button{margin-top:16px;padding:6px 16px}#status{margin-left:8px;color:#2a7}</style>
 </head>
 <body>
-  <h3>Подключение к RabbitMQ</h3>
-  <label for="brokerUrl">Web STOMP URL</label>
-  <input id="brokerUrl" placeholder="ws://localhost:15674/ws">
-  <label for="login">Логин</label>
-  <input id="login" placeholder="ext">
-  <label for="passcode">Пароль</label>
-  <input id="passcode" type="password">
+  <h3>Подключение к workflow-сервису</h3>
+  <p>Пустые поля — значения из .env, подставленные при сборке.</p>
+  <label for="serverUrl">Адрес сервиса</label>
+  <input id="serverUrl" placeholder="http://localhost:5080">
+  <label for="token">Токен (EXT_TOKEN)</label>
+  <input id="token" type="password">
   <button id="save">Сохранить</button><span id="status"></span>
   <p id="conn"></p>
   <script type="module" src="options.js"></script>

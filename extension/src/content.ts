@@ -1,10 +1,20 @@
 // Content script: читает и пишет в DOM Instagram Web по запросу background.
 import type { ChatInfo, ChatMessage, ContentRequest, ContentResponse } from './protocol';
-import { SelectorError, query, queryAll, waitFor } from './selectors';
-import { initTracker } from './tracker';
+import {
+  AUTHOR_LABEL_PREFIX,
+  SelectorError,
+  currentThreadId,
+  itemTitle,
+  query,
+  queryAll,
+  threadItems,
+  waitFor,
+} from './selectors';
+import { THREAD_MAP_KEY, initTracker } from './tracker';
 
 void initTracker();
 
+const OWN_USERNAME_KEY = 'ownUsername';
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const rand = (min: number, max: number) => Math.floor(min + Math.random() * (max - min));
 
@@ -34,49 +44,94 @@ async function handle(req: ContentRequest): Promise<unknown> {
   }
 }
 
+/** Чаты из списка, для которых id уже известен (id узнаётся при открытии чата). */
 async function readChats(): Promise<ChatInfo[]> {
-  await waitFor('threadLink');
-  const seen = new Map<string, ChatInfo>();
-  for (const a of queryAll('threadLink') as HTMLAnchorElement[]) {
-    const m = a.getAttribute('href')?.match(/\/direct\/t\/([^/?#]+)/);
-    if (!m || seen.has(m[1])) continue;
-    const title = (a.innerText || '').replace(/(ИИ ✓|\+ ИИ)/g, '').split('\n').map((s) => s.trim()).find(Boolean) ?? '';
-    seen.set(m[1], { threadId: m[1], title });
-  }
-  return [...seen.values()];
+  await waitFor('threadItem', () => threadItems()[0]);
+  const map = ((await chrome.storage.local.get(THREAD_MAP_KEY))[THREAD_MAP_KEY] ?? {}) as Record<string, string>;
+  return threadItems()
+    .map((i) => itemTitle(i))
+    .filter((t) => map[t])
+    .map((t) => ({ threadId: map[t], title: t }));
 }
 
-function threadTitle(): string {
-  return query('threadTitle')?.innerText.trim() ?? '';
+interface RawMessage {
+  author: string;
+  text: string;
+  centerX: number;
+}
+
+/** Сообщения в ленте в порядке документа. Автор — из aria-label кнопки реакции. */
+function scanMessages(main: HTMLElement): RawMessage[] {
+  const rows = new Map<HTMLElement, string>();
+  for (const btn of queryAll('messageAuthorButton', main)) {
+    const author = btn.getAttribute('aria-label')!.slice(AUTHOR_LABEL_PREFIX.length).trim();
+    let p: HTMLElement | null = btn;
+    for (let d = 0; d < 10 && p; d++) {
+      p = p.parentElement;
+      if (p && queryAll('text', p).some((t) => t.innerText.trim())) {
+        if (!rows.has(p)) rows.set(p, author);
+        break;
+      }
+    }
+  }
+  // Вложенные дубли: оставляем самые внутренние строки.
+  const list = [...rows.keys()].filter((r) => ![...rows.keys()].some((o) => o !== r && r.contains(o)));
+  list.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
+
+  const out: RawMessage[] = [];
+  for (const row of list) {
+    const textEl = queryAll('text', row).find((t) => t.innerText.trim());
+    if (!textEl) continue;
+    const text = textEl.innerText.trim();
+    const author = rows.get(row)!;
+    const prev = out[out.length - 1];
+    if (prev && prev.author === author && prev.text === text) continue;
+    const r = textEl.getBoundingClientRect();
+    out.push({ author, text, centerX: r.left + r.width / 2 });
+  }
+  return out;
+}
+
+/** Свой ник: сохранённый, иначе тот, чьи сообщения в среднем правее (свои пузыри справа). */
+async function ownUsername(msgs: RawMessage[], main: HTMLElement): Promise<string | null> {
+  const stored = (await chrome.storage.local.get(OWN_USERNAME_KEY))[OWN_USERNAME_KEY] as string | undefined;
+  if (stored) return stored;
+  const byAuthor = new Map<string, number[]>();
+  for (const m of msgs) byAuthor.set(m.author, [...(byAuthor.get(m.author) ?? []), m.centerX]);
+  const rect = main.getBoundingClientRect();
+  const center = rect.left + rect.width / 2;
+  let best: string | null = null;
+  let bestX = -Infinity;
+  for (const [a, xs] of byAuthor) {
+    const avg = xs.reduce((s, x) => s + x, 0) / xs.length;
+    if (avg > bestX) [best, bestX] = [a, avg];
+  }
+  if (!best || bestX <= center) return null;
+  // Запоминаем, только если в чате есть и чужие сообщения — тогда определение надёжно.
+  if (byAuthor.size >= 2) await chrome.storage.local.set({ [OWN_USERNAME_KEY]: best });
+  return best;
 }
 
 async function readMessages(limit: number): Promise<{ title: string; messages: ChatMessage[] }> {
-  const list = await waitFor('messageList');
+  const main = await waitFor('main', () => query('main'));
+  await waitFor('input', () => query('input')); // чат прогрузился
   await sleep(1500); // даём ленте догрузиться
-  const listRect = list.getBoundingClientRect();
-  const center = listRect.left + listRect.width / 2;
-
-  const messages: ChatMessage[] = [];
-  for (const row of queryAll('messageRow', list)) {
-    const textEl = queryAll('messageText', row).find((el) => el.innerText.trim().length > 0);
-    if (!textEl) continue; // фото, стикеры, служебные строки
-    const text = textEl.innerText.trim();
-    // Свои сообщения выровнены вправо: центр пузыря правее центра ленты.
-    const r = textEl.getBoundingClientRect();
-    const fromMe = r.left + r.width / 2 > center;
-    const prev = messages[messages.length - 1];
-    if (prev && prev.text === text && prev.fromMe === fromMe) continue; // вложенные дубли
-    messages.push({ fromMe, text });
-  }
-  return { title: threadTitle(), messages: messages.slice(-limit) };
+  const raw = scanMessages(main);
+  const me = await ownUsername(raw, main);
+  const active = query('activeThreadItem');
+  return {
+    title: active ? itemTitle(active) : '',
+    messages: raw.slice(-limit).map((m) => ({ fromMe: m.author === me, text: m.text })),
+  };
 }
 
 async function sendMessage(text: string): Promise<{ sent: true }> {
-  const input = await waitFor('input');
+  if (!currentThreadId()) throw new Error('Not on a thread page');
+  const input = await waitFor('input', () => query('input'));
   input.focus();
   await sleep(rand(400, 1200));
 
-  // Посимвольный ввод: insertText понимают редакторы на React/Lexical.
+  // Посимвольный ввод: insertText понимает редактор Lexical.
   for (const ch of text) {
     document.execCommand('insertText', false, ch);
     await sleep(rand(40, 160));
@@ -90,9 +145,7 @@ async function sendMessage(text: string): Promise<{ sent: true }> {
   // Проверка: поле очистилось.
   for (let i = 0; i < 20; i++) {
     await sleep(250);
-    const current = query('input');
-    const value = current instanceof HTMLTextAreaElement ? current.value : current?.innerText ?? '';
-    if (value.trim().length === 0) return { sent: true };
+    if ((query('input')?.innerText ?? '').trim().length === 0) return { sent: true };
   }
   throw new Error('Message was typed but not sent (input not cleared)');
 }

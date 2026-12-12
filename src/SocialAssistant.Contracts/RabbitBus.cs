@@ -8,9 +8,8 @@ using RabbitMQ.Client.Events;
 namespace SocialAssistant.Contracts;
 
 /// <summary>
-/// Тонкая обёртка над RabbitMQ.Client: JSON-сообщения через default exchange,
-/// чтобы их понимало расширение (STOMP /queue/*). MassTransit не используем:
-/// его конверт и топология несовместимы с простыми STOMP-сообщениями.
+/// Тонкая обёртка над RabbitMQ.Client: JSON-сообщения через default exchange в именованные очереди.
+/// Для двух очередей между ботом и workflow MassTransit избыточен.
 /// </summary>
 public sealed class RabbitBus(IOptions<RabbitOptions> options, ILogger<RabbitBus> logger) : IAsyncDisposable
 {

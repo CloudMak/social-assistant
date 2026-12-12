@@ -9,12 +9,12 @@
     "typecheck": "tsc --noEmit",
     "smoke": "node scripts/smoke-test.mjs"
   },
-  "dependencies": {
-    "@stomp/stompjs": "^7.0.0"
-  },
   "devDependencies": {
     "@types/chrome": "^0.0.300",
     "esbuild": "^0.25.0",
     "typescript": "^5.7.0"
+  },
+  "dependencies": {
+    "@microsoft/signalr": "^9.0.19"
   }
 }

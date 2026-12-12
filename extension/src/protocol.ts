@@ -1,8 +1,10 @@
-// Формат сообщений между workflow-сервисом и расширением.
+// Формат сообщений между workflow-сервисом и расширением (SignalR-хаб /hubs/extension).
 // Должен совпадать с SocialAssistant.Contracts (C#).
 
-export const COMMANDS_QUEUE = '/queue/ext.commands';
-export const EVENTS_QUEUE = '/queue/ext.events';
+/** Сервер → расширение. */
+export const HUB_COMMAND = 'Command';
+/** Расширение → сервер. */
+export const HUB_EVENT = 'Event';
 
 export type CommandType = 'ping' | 'read_chats' | 'read_messages' | 'send_message' | 'set_tracked';
 

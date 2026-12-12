@@ -11,7 +11,7 @@ public static class Json
     };
 }
 
-// ---------- Workflow ↔ Chrome extension (формат совпадает с extension/src/protocol.ts) ----------
+// ---------- Workflow ↔ Chrome extension, SignalR /hubs/extension (формат совпадает с extension/src/protocol.ts) ----------
 
 /// <summary>Команда расширению: ping, read_chats, read_messages, send_message.</summary>
 public sealed record ExtCommand(string Type, string CorrelationId, object? Payload = null);
@@ -32,7 +32,6 @@ public static class ExtEventTypes
 {
     public const string Result = "result";
     public const string SelectorBroken = "selector_broken";
-    public const string ExtensionStarted = "extension_started";
     public const string TrackToggle = "track_toggle";
 }
 

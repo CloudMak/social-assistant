@@ -1,18 +1,34 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using Microsoft.AspNetCore.SignalR;
 using SocialAssistant.Contracts;
+using SocialAssistant.Workflow.Hubs;
 
 namespace SocialAssistant.Workflow.Services;
 
 /// <summary>
-/// Запрос-ответ поверх очередей: команда в ext.commands, ответ (type=result) из ext.events по correlationId.
-/// Команды выполняются по одной: расширение работает в одной вкладке.
+/// Запрос-ответ с расширением поверх SignalR: команда → "Command", ответ — событие result с тем же correlationId.
+/// Активно одно соединение (последнее подключившееся). Команды выполняются по одной: расширение работает в одной вкладке.
 /// </summary>
-public sealed class ExtensionClient(RabbitBus bus, ILogger<ExtensionClient> logger)
+public sealed class ExtensionClient(IHubContext<ExtensionHub> hub, ILogger<ExtensionClient> logger)
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(2);
     private readonly ConcurrentDictionary<string, TaskCompletionSource<ExtEvent>> _pending = new();
     private readonly SemaphoreSlim _oneAtATime = new(1, 1);
+    private string? _connectionId;
+
+    public bool IsConnected => Volatile.Read(ref _connectionId) is not null;
+
+    public void Attach(string connectionId) => Volatile.Write(ref _connectionId, connectionId);
+
+    public void Detach(string connectionId)
+    {
+        if (Interlocked.CompareExchange(ref _connectionId, null, connectionId) != connectionId) return;
+        foreach (var tcs in _pending.Values)
+            tcs.TrySetException(new ExtensionException("extension disconnected"));
+    }
+
+    public bool IsCurrent(string connectionId) => Volatile.Read(ref _connectionId) == connectionId;
 
     public async Task<T> SendAsync<T>(string type, object? payload, CancellationToken ct)
     {
@@ -29,14 +45,15 @@ public sealed class ExtensionClient(RabbitBus bus, ILogger<ExtensionClient> logg
         _pending[id] = tcs;
         try
         {
-            await bus.PublishAsync(Queues.ExtCommands, new ExtCommand(type, id, payload), ct);
+            var conn = Volatile.Read(ref _connectionId) ?? throw new ExtensionException("Chrome extension is not connected");
+            await hub.Clients.Client(conn).SendAsync(ExtensionHub.CommandMethod, new ExtCommand(type, id, payload), ct);
             var result = await tcs.Task.WaitAsync(Timeout, ct);
             if (result.Ok != true) throw new ExtensionException($"{type}: {result.Error}");
             return result;
         }
         catch (TimeoutException)
         {
-            throw new ExtensionException($"{type}: extension did not answer in {Timeout.TotalSeconds}s (Chrome closed?)");
+            throw new ExtensionException($"{type}: extension did not answer in {Timeout.TotalSeconds}s");
         }
         finally
         {
@@ -45,9 +62,12 @@ public sealed class ExtensionClient(RabbitBus bus, ILogger<ExtensionClient> logg
         }
     }
 
-    /// <summary>Отправка без ожидания ответа (например, set_tracked).</summary>
-    public Task FireAsync(string type, object? payload, CancellationToken ct) =>
-        bus.PublishAsync(Queues.ExtCommands, new ExtCommand(type, Guid.NewGuid().ToString("N"), payload), ct);
+    /// <summary>Отправка без ожидания ответа (set_tracked). Если расширение не подключено — пропускаем: оно получит список при подключении.</summary>
+    public async Task FireAsync(string type, object? payload, CancellationToken ct)
+    {
+        if (Volatile.Read(ref _connectionId) is not { } conn) return;
+        await hub.Clients.Client(conn).SendAsync(ExtensionHub.CommandMethod, new ExtCommand(type, Guid.NewGuid().ToString("N"), payload), ct);
+    }
 
     public void Complete(ExtEvent e)
     {

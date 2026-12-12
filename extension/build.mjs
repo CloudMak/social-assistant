@@ -2,7 +2,7 @@ import * as esbuild from 'esbuild';
 import { cpSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 
 // Настройки по умолчанию берутся из ../.env, чтобы расширение работало без ручной настройки.
-// dist/ не коммитится, так что пароль остаётся только в локальной сборке.
+// dist/ не коммитится, так что токен остаётся только в локальной сборке.
 function readEnv(path) {
   if (!existsSync(path)) return {};
   return Object.fromEntries(
@@ -15,11 +15,10 @@ function readEnv(path) {
 }
 const env = readEnv('../.env');
 const defaults = {
-  brokerUrl: env.EXT_BROKER_URL || 'ws://localhost:15674/ws',
-  login: env.RABBITMQ_EXT_USER || 'ext',
-  passcode: env.RABBITMQ_EXT_PASSWORD || '',
+  serverUrl: env.EXT_SERVER_URL || `http://localhost:${env.WORKFLOW_HOST_PORT || 5080}`,
+  token: env.EXT_TOKEN || '',
 };
-if (!defaults.passcode) console.warn('[build] ../.env not found or RABBITMQ_EXT_PASSWORD empty: set password in extension options');
+if (!defaults.token) console.warn('[build] ../.env not found or EXT_TOKEN empty: set token in extension options');
 
 const watch = process.argv.includes('--watch');
 mkdirSync('dist', { recursive: true });

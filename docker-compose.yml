@@ -27,26 +27,11 @@ services:
     ports:
       - "127.0.0.1:5672:5672"     # AMQP
       - "127.0.0.1:15672:15672"   # management UI
-      - "127.0.0.1:15674:15674"   # Web STOMP (Chrome extension)
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
       interval: 5s
       retries: 30
 
-  rabbitmq-init:
-    image: curlimages/curl:latest
-    depends_on:
-      rabbitmq:
-        condition: service_healthy
-    environment:
-      RABBITMQ_USER: ${RABBITMQ_USER}
-      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD}
-      RABBITMQ_EXT_USER: ${RABBITMQ_EXT_USER}
-      RABBITMQ_EXT_PASSWORD: ${RABBITMQ_EXT_PASSWORD}
-    volumes:
-      - ./infra/rabbitmq/init.sh:/init.sh:ro
-    entrypoint: ["sh", "/init.sh"]
-    restart: "no"
 
   workflow:
     build:
@@ -56,8 +41,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      rabbitmq-init:
-        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
     environment:
       ConnectionStrings__Postgres: Host=postgres;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}
       Rabbit__Host: rabbitmq
@@ -68,6 +53,9 @@ services:
       Workflow__MinIntervalSeconds: ${WORKFLOW__MININTERVALSECONDS}
       Workflow__MaxIntervalSeconds: ${WORKFLOW__MAXINTERVALSECONDS}
       Workflow__DryRun: ${WORKFLOW__DRYRUN}
+      Extension__Token: ${EXT_TOKEN}
+    ports:
+      - "127.0.0.1:${WORKFLOW_HOST_PORT:-5080}:8080"   # SignalR-хаб для Chrome-расширения
 
   telegrambot:
     build:
@@ -75,8 +63,8 @@ services:
       dockerfile: SocialAssistant.TelegramBot/Dockerfile
     restart: unless-stopped
     depends_on:
-      rabbitmq-init:
-        condition: service_completed_successfully
+      rabbitmq:
+        condition: service_healthy
     environment:
       Rabbit__Host: rabbitmq
       Rabbit__User: ${RABBITMQ_USER}

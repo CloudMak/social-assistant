@@ -8,11 +8,11 @@
 
 | Папка | Что это |
 |---|---|
-| `src/SocialAssistant.Workflow` | .NET-сервис: цикл по чатам, логика, PostgreSQL, OpenAI |
+| `src/SocialAssistant.Workflow` | .NET-сервис: цикл по чатам, логика, PostgreSQL, OpenAI, SignalR-хаб для расширения |
 | `src/SocialAssistant.TelegramBot` | .NET-сервис: команды владельца и уведомления |
 | `src/SocialAssistant.Contracts` | Общие сообщения и обёртка RabbitMQ |
-| `extension` | Chrome-расширение (MV3): читает и пишет в Instagram Web, кнопки «+ ИИ» в списке чатов |
-| `infra/rabbitmq` | Плагины RabbitMQ и скрипт создания очередей и пользователя расширения |
+| `extension` | Chrome-расширение (MV3): читает и пишет в Instagram Web, кнопки «+ ИИ» в списке чатов. Подключается только к workflow-сервису (SignalR), не к RabbitMQ |
+| `infra/rabbitmq` | Плагины RabbitMQ (очереди между ботом и workflow) |
 
 ## Запуск (Mac)
 
@@ -31,7 +31,7 @@
    cd extension && npm install && npm run build
    ```
    Chrome → `chrome://extensions` → режим разработчика → «Загрузить распакованное» → `extension/dist`.
-   Логин и пароль берутся из `.env` при сборке, настраивать ничего не нужно. Если менял `.env`, пересобери расширение.
+   Адрес сервиса и `EXT_TOKEN` берутся из `.env` при сборке, настраивать ничего не нужно. Если менял `.env`, пересобери расширение.
 4. Открыть instagram.com/direct, нажать «+ ИИ» у нужных чатов. По умолчанию включён dry-run: черновики приходят в Telegram. Отправка: `/dryrun off`.
 
 ## Команды Telegram

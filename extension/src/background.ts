@@ -1,25 +1,25 @@
-// Service worker: держит STOMP-соединение с RabbitMQ и выполняет команды workflow-сервиса.
-// Chrome 116+: обмен по WebSocket раз в <30 с не даёт service worker заснуть,
-// поэтому heartbeat 20 с. Будильник раз в минуту поднимает соединение, если SW всё же перезапускался.
-import { Client, type IMessage } from '@stomp/stompjs';
+// Service worker: держит SignalR-соединение с workflow-сервисом и выполняет его команды.
+// Расширение не ходит в RabbitMQ: всё общение только через workflow-сервис.
+// Chrome 116+: обмен по WebSocket раз в <30 с не даёт service worker заснуть;
+// сервер шлёт ping каждые 15 с. Будильник раз в минуту поднимает соединение, если SW всё же перезапускался.
+import { HttpTransportType, HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr';
 import {
-  COMMANDS_QUEUE,
-  EVENTS_QUEUE,
+  HUB_COMMAND,
+  HUB_EVENT,
+  TRACKED_KEY,
+  type BackgroundRequest,
   type Command,
   type ContentRequest,
   type ContentResponse,
   type ExtEvent,
-  type BackgroundRequest,
   type ReadMessagesArgs,
   type SendMessageArgs,
   type SetTrackedArgs,
-  TRACKED_KEY,
 } from './protocol';
 
 interface Config {
-  brokerUrl: string;
-  login: string;
-  passcode: string;
+  serverUrl: string;
+  token: string;
 }
 
 /** Подставляется при сборке из ../.env (build.mjs). Значения из настроек расширения важнее. */
@@ -27,72 +27,76 @@ declare const __SA_DEFAULTS__: Config;
 const DEFAULT_CONFIG: Config = __SA_DEFAULTS__;
 const INSTAGRAM = 'https://www.instagram.com';
 
-let client: Client | null = null;
+let connection: HubConnection | null = null;
+let starting = false;
+let queue: Promise<void> = Promise.resolve();
 
 async function loadConfig(): Promise<Config> {
-  const stored = await chrome.storage.local.get(['brokerUrl', 'login', 'passcode']);
+  const stored = await chrome.storage.local.get(['serverUrl', 'token']);
   // Пустые поля в настройках не перекрывают значения из сборки.
   const set = Object.fromEntries(Object.entries(stored).filter(([, v]) => typeof v === 'string' && v.length > 0));
   return { ...DEFAULT_CONFIG, ...set } as Config;
 }
 
 async function connect(): Promise<void> {
-  if (client?.active) return;
-  const cfg = await loadConfig();
-  if (!cfg.passcode) {
-    console.warn('[SA] RabbitMQ password is not set: open extension options');
-    return;
-  }
-
-  client = new Client({
-    brokerURL: cfg.brokerUrl,
-    connectHeaders: { login: cfg.login, passcode: cfg.passcode, host: '/' },
-    heartbeatIncoming: 20000,
-    heartbeatOutgoing: 20000,
-    reconnectDelay: 5000,
-    onConnect: () => {
-      console.info('[SA] connected');
-      void chrome.storage.session.set({ connected: true });
-      client!.subscribe(COMMANDS_QUEUE, onCommand, { ack: 'client-individual', 'prefetch-count': '1' });
-      publish({ type: 'extension_started', payload: { version: chrome.runtime.getManifest().version } });
-    },
-    onWebSocketClose: () => void chrome.storage.session.set({ connected: false }),
-    onStompError: (frame) => console.error('[SA] STOMP error', frame.headers.message, frame.body),
-  });
-  client.activate();
-}
-
-function publish(event: ExtEvent): void {
-  client?.publish({
-    destination: EVENTS_QUEUE,
-    body: JSON.stringify(event),
-    headers: { 'content-type': 'application/json', persistent: 'true' },
-  });
-}
-
-// Команды выполняются строго по одной (prefetch-count 1).
-// ack после публикации результата, в том числе ошибочного: повтор решает workflow-сервис,
-// чтобы не отправить сообщение собеседнику дважды. Если соединение оборвалось до ack,
-// RabbitMQ доставит команду повторно.
-async function onCommand(msg: IMessage): Promise<void> {
-  let cmd: Command;
+  if (starting || (connection && connection.state !== HubConnectionState.Disconnected)) return;
+  starting = true;
   try {
-    cmd = JSON.parse(msg.body) as Command;
-  } catch {
-    msg.ack();
-    return;
-  }
+    const cfg = await loadConfig();
+    if (!cfg.token) {
+      console.warn('[SA] token is not set: rebuild with .env or open extension options');
+      return;
+    }
+    connection = new HubConnectionBuilder()
+      .withUrl(`${cfg.serverUrl.replace(/\/$/, '')}/hubs/extension?access_token=${encodeURIComponent(cfg.token)}`, {
+        transport: HttpTransportType.WebSockets,
+        skipNegotiation: true,
+      })
+      .withAutomaticReconnect({ nextRetryDelayInMilliseconds: () => 5000 })
+      .configureLogging(LogLevel.Warning)
+      .build();
+    connection.serverTimeoutInMilliseconds = 60000;
+    connection.keepAliveIntervalInMilliseconds = 15000;
 
+    // Команды выполняются строго по одной: работаем в одной вкладке.
+    connection.on(HUB_COMMAND, (cmd: Command) => {
+      queue = queue.then(() => onCommand(cmd));
+    });
+    connection.onreconnected(() => void setConnected(true));
+    connection.onreconnecting(() => void setConnected(false));
+    connection.onclose(() => void setConnected(false));
+
+    await connection.start();
+    console.info('[SA] connected');
+    await setConnected(true);
+  } catch (e) {
+    console.warn('[SA] connect failed, retry in 5s', e);
+    connection = null;
+    setTimeout(() => void connect(), 5000);
+  } finally {
+    starting = false;
+  }
+}
+
+async function setConnected(v: boolean): Promise<void> {
+  await chrome.storage.session.set({ connected: v });
+}
+
+async function send(event: ExtEvent): Promise<void> {
+  if (connection?.state !== HubConnectionState.Connected) throw new Error('Нет соединения с workflow-сервисом');
+  await connection.invoke(HUB_EVENT, event);
+}
+
+async function onCommand(cmd: Command): Promise<void> {
   try {
     const payload = await execute(cmd);
-    publish({ type: 'result', correlationId: cmd.correlationId, ok: true, payload });
+    await send({ type: 'result', correlationId: cmd.correlationId, ok: true, payload });
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
     const selector = (e as { selector?: string }).selector;
-    publish({ type: 'result', correlationId: cmd.correlationId, ok: false, error });
-    if (selector) publish({ type: 'selector_broken', payload: { selector, command: cmd.type, error } });
+    await send({ type: 'result', correlationId: cmd.correlationId, ok: false, error }).catch(() => {});
+    if (selector) await send({ type: 'selector_broken', payload: { selector, command: cmd.type, error } }).catch(() => {});
   }
-  msg.ack();
 }
 
 async function execute(cmd: Command): Promise<unknown> {
@@ -126,7 +130,7 @@ async function execute(cmd: Command): Promise<unknown> {
 
 const threadUrl = (threadId: string) => `${INSTAGRAM}/direct/t/${encodeURIComponent(threadId)}/`;
 
-/** Одна закреплённая вкладка Instagram, в ней и работаем. */
+/** Одна вкладка Instagram, в ней и работаем (закреплённая, если есть). */
 async function openUrl(url: string): Promise<number> {
   const tabs = await chrome.tabs.query({ url: `${INSTAGRAM}/*` });
   let tab = tabs.find((t) => t.pinned) ?? tabs[0];
@@ -173,23 +177,23 @@ async function askContent(tabId: number, req: ContentRequest): Promise<unknown> 
   return res.data;
 }
 
-// Кнопка «отслеживать» в списке чатов: сразу меняем локальный список (оптимистично)
+// Кнопка «+ ИИ» в списке чатов: сразу меняем локальный список (оптимистично)
 // и сообщаем workflow-сервису; он сохранит в БД и пришлёт итоговый список через set_tracked.
 chrome.runtime.onMessage.addListener((req: BackgroundRequest, _sender, sendResponse) => {
   if (req.cmd !== 'track_toggle') return false;
   void (async () => {
-    if (!client?.connected) {
-      sendResponse({ ok: false, error: 'Нет соединения с RabbitMQ' });
-      return;
+    try {
+      const { toggle } = req;
+      await send({ type: 'track_toggle', payload: toggle });
+      const stored = await chrome.storage.local.get(TRACKED_KEY);
+      const ids = new Set<string>((stored[TRACKED_KEY] as string[] | undefined) ?? []);
+      if (toggle.track) ids.add(toggle.threadId);
+      else ids.delete(toggle.threadId);
+      await chrome.storage.local.set({ [TRACKED_KEY]: [...ids] });
+      sendResponse({ ok: true });
+    } catch (e) {
+      sendResponse({ ok: false, error: e instanceof Error ? e.message : String(e) });
     }
-    const { toggle } = req;
-    const stored = await chrome.storage.local.get(TRACKED_KEY);
-    const ids = new Set<string>((stored[TRACKED_KEY] as string[] | undefined) ?? []);
-    if (toggle.track) ids.add(toggle.threadId);
-    else ids.delete(toggle.threadId);
-    await chrome.storage.local.set({ [TRACKED_KEY]: [...ids] });
-    publish({ type: 'track_toggle', payload: toggle });
-    sendResponse({ ok: true });
   })();
   return true;
 });
@@ -201,9 +205,9 @@ chrome.alarms.onAlarm.addListener((a) => {
 chrome.runtime.onStartup.addListener(() => void connect());
 chrome.runtime.onInstalled.addListener(() => void connect());
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && (changes.brokerUrl || changes.login || changes.passcode)) {
-    void client?.deactivate().then(() => {
-      client = null;
+  if (area === 'local' && (changes.serverUrl || changes.token)) {
+    void connection?.stop().then(() => {
+      connection = null;
       return connect();
     });
   }

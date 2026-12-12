@@ -1,17 +1,22 @@
-// Смоук-тест без Chrome: подключается к RabbitMQ как расширение (Web STOMP),
-// проверяет set_tracked после старта и обработку кнопки «+ ИИ», затем команду /interval.
-// Запуск: cd extension && npm run smoke  (нужен docker compose up и .env)
-import { Client } from '@stomp/stompjs';
+// Смоук-тест без Chrome: подключается к workflow-сервису по SignalR как расширение,
+// проверяет set_tracked при подключении, кнопку «+ ИИ» (track_toggle) и команды /interval и /pause из Telegram.
+// Запуск: cd extension && npm run smoke   (нужны запущенные сервисы и ../.env)
+import { HubConnectionBuilder, HttpTransportType, LogLevel } from '@microsoft/signalr';
+import { existsSync, readFileSync } from 'node:fs';
 
-const env = process.env;
-const login = env.RABBITMQ_EXT_USER ?? 'ext';
-const passcode = env.RABBITMQ_EXT_PASSWORD ?? 'change-me-too';
+const env = Object.fromEntries(
+  (existsSync('../.env') ? readFileSync('../.env', 'utf8') : '')
+    .split('\n')
+    .filter((l) => l.includes('=') && !l.trim().startsWith('#'))
+    .map((l) => [l.slice(0, l.indexOf('=')).trim(), l.slice(l.indexOf('=') + 1).trim()]),
+);
+const server = process.env.SERVER_URL ?? `http://localhost:${env.WORKFLOW_HOST_PORT || 5080}`;
+const token = process.env.EXT_TOKEN ?? env.EXT_TOKEN ?? 'change-me-too';
 const admin = `${env.RABBITMQ_USER ?? 'sa'}:${env.RABBITMQ_PASSWORD ?? 'change-me'}`;
-const api = 'http://localhost:15672/api';
+const api = process.env.RABBIT_API ?? 'http://localhost:15672/api';
 const auth = { Authorization: 'Basic ' + Buffer.from(admin).toString('base64'), 'content-type': 'application/json' };
 
 const received = [];
-const client = new Client({ brokerURL: 'ws://localhost:15674/ws', connectHeaders: { login, passcode, host: '/' }, reconnectDelay: 0 });
 const waitFor = async (pred, what, ms = 15000) => {
   const t = Date.now();
   while (Date.now() - t < ms) {
@@ -21,7 +26,6 @@ const waitFor = async (pred, what, ms = 15000) => {
   }
   throw new Error(`timeout: ${what}`);
 };
-const send = (ev) => client.publish({ destination: '/queue/ext.events', body: JSON.stringify(ev), headers: { 'content-type': 'application/json' } });
 
 async function botCommand(name, args) {
   const r = await fetch(`${api}/exchanges/%2F/amq.default/publish`, {
@@ -38,21 +42,31 @@ async function notifications() {
   return (await r.json()).map((m) => JSON.parse(m.payload).text);
 }
 
-await new Promise((resolve, reject) => {
-  client.onConnect = resolve;
-  client.onStompError = (f) => reject(new Error(f.headers.message));
-  client.onWebSocketError = () => reject(new Error('websocket error'));
-  client.activate();
-});
-client.subscribe('/queue/ext.commands', (m) => { received.push(JSON.parse(m.body)); m.ack(); }, { ack: 'client-individual' });
-console.log('✓ connected as extension');
+// Неверный токен должен отклоняться.
+const bad = new HubConnectionBuilder()
+  .withUrl(`${server}/hubs/extension?access_token=wrong`, { transport: HttpTransportType.WebSockets, skipNegotiation: true })
+  .configureLogging(LogLevel.None).build();
+let badClosed = false;
+bad.onclose(() => (badClosed = true));
+await bad.start().catch(() => (badClosed = true));
+await new Promise((r) => setTimeout(r, 1500));
+if (!badClosed) throw new Error('connection with wrong token was not rejected');
+console.log('✓ wrong token rejected');
 
 await notifications(); // очистить
-send({ type: 'extension_started', payload: { version: 'smoke' } });
-await waitFor((c) => c.type === 'set_tracked', 'set_tracked after start');
-console.log('✓ set_tracked after extension_started');
+const conn = new HubConnectionBuilder()
+  .withUrl(`${server}/hubs/extension?access_token=${encodeURIComponent(token)}`, { transport: HttpTransportType.WebSockets, skipNegotiation: true })
+  .configureLogging(LogLevel.Warning).build();
+conn.on('Command', (cmd) => {
+  received.push(cmd);
+});
+await conn.start();
+console.log('✓ connected as extension');
 
-send({ type: 'track_toggle', payload: { threadId: 'smoke123', title: 'Smoke', track: true } });
+await waitFor((c) => c.type === 'set_tracked', 'set_tracked on connect');
+console.log('✓ set_tracked on connect');
+
+await conn.invoke('Event', { type: 'track_toggle', payload: { threadId: 'smoke123', title: 'Smoke', track: true } });
 await waitFor((c) => c.type === 'set_tracked' && c.payload.threadIds.includes('smoke123'), 'set_tracked with smoke123');
 console.log('✓ track_toggle → chat tracked');
 
@@ -64,9 +78,15 @@ if (!texts.some((t) => t.includes('Отслеживается'))) throw new Erro
 if (!texts.some((t) => t.includes('Период: 10 с – 20 с'))) throw new Error('no interval reply: ' + JSON.stringify(texts));
 console.log('✓ notifications:', texts);
 
-send({ type: 'track_toggle', payload: { threadId: 'smoke123', title: 'Smoke', track: false } });
-await waitFor((c) => c.type === 'set_tracked' && !c.payload.threadIds.includes('smoke123') && received.indexOf(c) > 1, 'untrack');
+const n = received.length;
+await conn.invoke('Event', { type: 'track_toggle', payload: { threadId: 'smoke123', title: 'Smoke', track: false } });
+await waitFor((c) => received.indexOf(c) >= n && c.type === 'set_tracked' && !c.payload.threadIds.includes('smoke123'), 'untrack');
 console.log('✓ untrack');
+
+const health = await (await fetch(`${server}/health`)).json();
+if (!health.extensionConnected) throw new Error('health: extension not connected');
+console.log('✓ /health:', health);
+
 await botCommand('resume', '');
-await client.deactivate();
+await conn.stop();
 console.log('SMOKE OK');

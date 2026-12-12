@@ -1,64 +1,92 @@
-// Кнопка «отслеживать / не отслеживать» у каждого чата в списке Instagram Direct.
-// Список отслеживаемых хранится в chrome.storage.local (TRACKED_KEY), источник истины — БД workflow-сервиса.
+// Кнопка «+ ИИ / ИИ ✓» у каждого чата в списке Instagram Direct.
+// В списке нет id тредов, поэтому расширение запоминает «имя чата → id»:
+// когда открыт /direct/t/<id>, активный элемент списка (aria-pressed=true) даёт имя.
+// Если id чата ещё не известен, кнопка сначала открывает чат и берёт id из адреса.
 import { TRACKED_KEY, type BackgroundRequest, type ContentResponse } from './protocol';
-import { SELECTORS, queryAll } from './selectors';
+import { currentThreadId, itemTitle, query, threadItems } from './selectors';
 
+export const THREAD_MAP_KEY = 'threadMap';
 const BTN_ATTR = 'data-sa-track';
+
 let tracked = new Set<string>();
+let threadMap: Record<string, string> = {};
 
 const STYLE = `
-[${BTN_ATTR}]{position:absolute;right:8px;top:50%;transform:translateY(-50%);z-index:10;
+[${BTN_ATTR}]{position:absolute;right:12px;top:50%;transform:translateY(-50%);z-index:10;
   border:1px solid #dbdbdb;border-radius:12px;padding:2px 8px;font:12px system-ui;cursor:pointer;
-  background:#fff;color:#262626;opacity:.85}
+  background:#fff;color:#262626;opacity:.9}
 [${BTN_ATTR}]:hover{opacity:1}
 [${BTN_ATTR}][data-on="1"]{background:#0095f6;border-color:#0095f6;color:#fff}
 `;
 
-function threadIdOf(a: HTMLAnchorElement): string | null {
-  return a.getAttribute('href')?.match(/\/direct\/t\/([^/?#]+)/)?.[1] ?? null;
-}
-
-function containerOf(a: HTMLAnchorElement): HTMLElement {
-  for (const s of SELECTORS.threadListItem) {
-    const el = a.closest<HTMLElement>(s);
-    if (el) return el;
-  }
-  return a;
-}
-
-function render(btn: HTMLButtonElement, threadId: string): void {
-  const on = tracked.has(threadId);
-  btn.dataset.on = on ? '1' : '0';
+function render(btn: HTMLButtonElement, title: string): void {
+  const id = threadMap[title];
+  const on = !!id && tracked.has(id);
+  const state = on ? '1' : '0';
+  if (btn.dataset.on === state) return; // не трогаем DOM без нужды, иначе MutationObserver зациклится
+  btn.dataset.on = state;
   btn.textContent = on ? 'ИИ ✓' : '+ ИИ';
   btn.title = on ? 'Убрать из отслеживаемых' : 'Добавить в отслеживаемые: ИИ будет поддерживать диалог';
 }
 
-function decorate(): void {
-  for (const a of queryAll('threadLink') as HTMLAnchorElement[]) {
-    const threadId = threadIdOf(a);
-    if (!threadId) continue;
-    const host = containerOf(a);
-    let btn = host.querySelector<HTMLButtonElement>(`button[${BTN_ATTR}]`);
-    if (!btn) {
-      btn = document.createElement('button');
-      btn.setAttribute(BTN_ATTR, threadId);
-      if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
-      btn.addEventListener('click', (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        void toggle(threadId, a);
-      });
-      host.appendChild(btn);
-    }
-    render(btn, threadId);
+/** Запоминает id открытого чата по его имени в списке. */
+async function learnCurrent(): Promise<void> {
+  const id = currentThreadId();
+  const active = query('activeThreadItem');
+  if (!id || !active) return;
+  const title = itemTitle(active);
+  if (title && threadMap[title] !== id) {
+    threadMap = { ...threadMap, [title]: id };
+    await chrome.storage.local.set({ [THREAD_MAP_KEY]: threadMap });
   }
 }
 
-async function toggle(threadId: string, a: HTMLAnchorElement): Promise<void> {
-  const title = (a.innerText || '').split('\n').map((s) => s.trim()).find(Boolean) ?? '';
-  const req: BackgroundRequest = { cmd: 'track_toggle', toggle: { threadId, title, track: !tracked.has(threadId) } };
-  const res = (await chrome.runtime.sendMessage(req)) as ContentResponse;
-  if (!res.ok) alert(`Social Assistant: ${res.error}`);
+function decorate(): void {
+  void learnCurrent();
+  for (const item of threadItems()) {
+    const title = itemTitle(item);
+    if (!title) continue;
+    let btn = item.querySelector<HTMLButtonElement>(`button[${BTN_ATTR}]`);
+    if (!btn) {
+      btn = document.createElement('button');
+      btn.setAttribute(BTN_ATTR, '1');
+      if (getComputedStyle(item).position === 'static') item.style.position = 'relative';
+      btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        void toggle(item);
+      });
+      item.appendChild(btn);
+    }
+    render(btn, title);
+  }
+}
+
+async function resolveThreadId(item: HTMLElement, title: string): Promise<string> {
+  if (threadMap[title]) return threadMap[title];
+  item.click(); // открываем чат, id появится в адресе
+  for (let i = 0; i < 40; i++) {
+    await new Promise((r) => setTimeout(r, 250));
+    const active = query('activeThreadItem');
+    const id = currentThreadId();
+    if (id && active && itemTitle(active) === title) {
+      await learnCurrent();
+      return id;
+    }
+  }
+  throw new Error('Не удалось узнать id чата: открой его вручную и нажми ещё раз');
+}
+
+async function toggle(item: HTMLElement): Promise<void> {
+  const title = itemTitle(item);
+  try {
+    const threadId = await resolveThreadId(item, title);
+    const req: BackgroundRequest = { cmd: 'track_toggle', toggle: { threadId, title, track: !tracked.has(threadId) } };
+    const res = (await chrome.runtime.sendMessage(req)) as ContentResponse;
+    if (!res.ok) alert(`Social Assistant: ${res.error}`);
+  } catch (e) {
+    alert(`Social Assistant: ${e instanceof Error ? e.message : String(e)}`);
+  }
 }
 
 export async function initTracker(): Promise<void> {
@@ -66,13 +94,14 @@ export async function initTracker(): Promise<void> {
   style.textContent = STYLE;
   document.head.appendChild(style);
 
-  const stored = await chrome.storage.local.get(TRACKED_KEY);
+  const stored = await chrome.storage.local.get([TRACKED_KEY, THREAD_MAP_KEY]);
   tracked = new Set((stored[TRACKED_KEY] as string[] | undefined) ?? []);
+  threadMap = (stored[THREAD_MAP_KEY] as Record<string, string> | undefined) ?? {};
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && changes[TRACKED_KEY]) {
-      tracked = new Set((changes[TRACKED_KEY].newValue as string[] | undefined) ?? []);
-      decorate();
-    }
+    if (area !== 'local') return;
+    if (changes[TRACKED_KEY]) tracked = new Set((changes[TRACKED_KEY].newValue as string[] | undefined) ?? []);
+    if (changes[THREAD_MAP_KEY]) threadMap = (changes[THREAD_MAP_KEY].newValue as Record<string, string> | undefined) ?? {};
+    decorate();
   });
 
   // Instagram — SPA, список перерисовывается: следим за DOM с троттлингом.
