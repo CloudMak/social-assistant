@@ -31,7 +31,8 @@ public sealed class TrackedChat
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;
     public DateTimeOffset? LastCheckedAt { get; set; }
     /// <summary>Когда ассистент последний раз написал (или сделал черновик в dry-run).</summary>
-    public DateTimeOffset LastActionAt { get; set; } = DateTimeOffset.UtcNow;
+    /// <summary>Последнее действие ИИ. Для нового чата — давно, чтобы ИИ сразу мог написать.</summary>
+    public DateTimeOffset LastActionAt { get; set; } = DateTimeOffset.UnixEpoch;
     /// <summary>Подпись последнего входящего сообщения, на которое уже отреагировали.</summary>
     public string? LastHandledSignature { get; set; }
 }

@@ -54,7 +54,8 @@ export async function waitFor<T>(what: string, probe: () => T | null | undefined
 
 /** Элемент списка чатов: кнопка шириной со строку списка, с аватаркой и минимум двумя строками текста. */
 export function isThreadItem(el: HTMLElement): boolean {
-  if (el.closest('[role="main"], main')) return false;
+  // Список чатов и переписка лежат в одном <main>; список — внутри role="navigation" ("Thread list").
+  if (!el.closest('[role="navigation"]')) return false;
   const r = el.getBoundingClientRect();
   return r.width >= 250 && r.height >= 50 && r.height <= 110 && !!el.querySelector('img') && queryAll('text', el).length >= 2;
 }
