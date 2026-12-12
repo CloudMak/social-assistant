@@ -44,5 +44,5 @@
 dotnet test src/SocialAssistant.slnx
 ```
 ```bash
-cd extension && npm run typecheck && node ../scripts/smoke-test.mjs
+cd extension && npm run typecheck && npm run smoke
 ```

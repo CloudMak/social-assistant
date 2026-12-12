@@ -1,6 +1,6 @@
 // Смоук-тест без Chrome: подключается к RabbitMQ как расширение (Web STOMP),
 // проверяет set_tracked после старта и обработку кнопки «+ ИИ», затем команду /interval.
-// Запуск: cd extension && node ../scripts/smoke-test.mjs  (нужен docker compose up и .env)
+// Запуск: cd extension && npm run smoke  (нужен docker compose up и .env)
 import { Client } from '@stomp/stompjs';
 
 const env = process.env;
