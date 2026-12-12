@@ -19,11 +19,15 @@ public sealed class BotWorker(IOptions<TelegramOptions> options, RabbitBus bus, 
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         var o = options.Value;
-        if (string.IsNullOrWhiteSpace(o.BotToken) || o.OwnerChatId == 0)
+        if (string.IsNullOrWhiteSpace(o.BotToken))
         {
-            logger.LogError("Telegram__BotToken and Telegram__OwnerChatId must be set. Write /start to the bot and see the log for your chat id.");
-            if (string.IsNullOrWhiteSpace(o.BotToken)) return;
+            // Не падаем, иначе контейнер уходит в цикл перезапусков. Ждём, пока заполнят .env.
+            logger.LogWarning("TELEGRAM_BOT_TOKEN is empty: bot is idle. Fill .env and run docker compose up -d telegrambot");
+            await Task.Delay(Timeout.Infinite, ct);
+            return;
         }
+        if (o.OwnerChatId is null)
+            logger.LogWarning("TELEGRAM_OWNER_CHAT_ID is empty: write /start to the bot, your chat id will appear in this log");
 
         var bot = new TelegramBotClient(o.BotToken);
         await bot.SetMyCommands(
@@ -44,9 +48,9 @@ public sealed class BotWorker(IOptions<TelegramOptions> options, RabbitBus bus, 
 
         await bus.SubscribeAsync<BotNotification>(Queues.BotNotifications, async (n, token) =>
         {
-            if (o.OwnerChatId == 0) return;
+            if (o.OwnerChatId is not { } owner) return;
             foreach (var chunk in Chunk(n.Text))
-                await bot.SendMessage(o.OwnerChatId, chunk, ParseMode.Html,
+                await bot.SendMessage(owner, chunk, ParseMode.Html,
                     linkPreviewOptions: new LinkPreviewOptions { IsDisabled = true }, cancellationToken: token);
         }, ct);
 
@@ -65,7 +69,7 @@ public sealed class BotWorker(IOptions<TelegramOptions> options, RabbitBus bus, 
         if (update.Message is not { Text: { } text } msg) return;
         if (msg.Chat.Id != options.Value.OwnerChatId)
         {
-            logger.LogWarning("Ignored message from chat {ChatId} (not owner)", msg.Chat.Id);
+            logger.LogWarning("Ignored message from chat {ChatId} (not owner). If this is you, set TELEGRAM_OWNER_CHAT_ID={ChatId}", msg.Chat.Id, msg.Chat.Id);
             return;
         }
         if (!text.StartsWith('/')) return;
