@@ -22,14 +22,18 @@ interface Config {
   passcode: string;
 }
 
-const DEFAULT_CONFIG: Config = { brokerUrl: 'ws://localhost:15674/ws', login: 'ext', passcode: '' };
+/** Подставляется при сборке из ../.env (build.mjs). Значения из настроек расширения важнее. */
+declare const __SA_DEFAULTS__: Config;
+const DEFAULT_CONFIG: Config = __SA_DEFAULTS__;
 const INSTAGRAM = 'https://www.instagram.com';
 
 let client: Client | null = null;
 
 async function loadConfig(): Promise<Config> {
   const stored = await chrome.storage.local.get(['brokerUrl', 'login', 'passcode']);
-  return { ...DEFAULT_CONFIG, ...stored } as Config;
+  // Пустые поля в настройках не перекрывают значения из сборки.
+  const set = Object.fromEntries(Object.entries(stored).filter(([, v]) => typeof v === 'string' && v.length > 0));
+  return { ...DEFAULT_CONFIG, ...set } as Config;
 }
 
 async function connect(): Promise<void> {

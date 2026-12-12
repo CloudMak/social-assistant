@@ -31,7 +31,7 @@
    cd extension && npm install && npm run build
    ```
    Chrome → `chrome://extensions` → режим разработчика → «Загрузить распакованное» → `extension/dist`.
-   В настройках расширения: `ws://localhost:15674/ws`, логин и пароль `RABBITMQ_EXT_*` из `.env`.
+   Логин и пароль берутся из `.env` при сборке, настраивать ничего не нужно. Если менял `.env`, пересобери расширение.
 4. Открыть instagram.com/direct, нажать «+ ИИ» у нужных чатов. По умолчанию включён dry-run: черновики приходят в Telegram. Отправка: `/dryrun off`.
 
 ## Команды Telegram
