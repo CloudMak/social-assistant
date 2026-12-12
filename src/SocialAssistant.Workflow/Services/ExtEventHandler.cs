@@ -5,12 +5,13 @@ namespace SocialAssistant.Workflow.Services;
 
 /// <summary>События от расширения: ответы на команды, кнопка «+ ИИ», сломанные селекторы.</summary>
 public sealed class ExtEventHandler(
-    ExtensionClient ext, IServiceScopeFactory scopes, Notifier notifier, ILogger<ExtEventHandler> logger)
+    ExtensionClient ext, IServiceScopeFactory scopes, LoopSignal signal, Notifier notifier, ILogger<ExtEventHandler> logger)
 {
     public async Task OnExtensionConnectedAsync(CancellationToken ct)
     {
         using var scope = scopes.CreateScope();
         await scope.ServiceProvider.GetRequiredService<TrackingService>().PushToExtensionAsync(ct);
+        signal.Wake(); // сразу пройти чаты, не дожидаясь следующего интервала
     }
 
     public async Task HandleAsync(ExtEvent e, CancellationToken ct)

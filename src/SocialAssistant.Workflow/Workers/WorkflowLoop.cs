@@ -3,7 +3,8 @@ using SocialAssistant.Workflow.Services;
 namespace SocialAssistant.Workflow.Workers;
 
 /// <summary>Основной цикл: каждые N секунд (случайно между min и max) проходит по отслеживаемым чатам.</summary>
-public sealed class WorkflowLoop(IServiceScopeFactory scopes, LoopSignal signal, Notifier notifier, ILogger<WorkflowLoop> logger)
+public sealed class WorkflowLoop(
+    IServiceScopeFactory scopes, LoopSignal signal, ExtensionClient ext, Notifier notifier, ILogger<WorkflowLoop> logger)
     : BackgroundService
 {
     private string? _lastError;
@@ -17,7 +18,9 @@ public sealed class WorkflowLoop(IServiceScopeFactory scopes, LoopSignal signal,
             {
                 var settings = scope.ServiceProvider.GetRequiredService<SettingsStore>();
                 (min, max) = await settings.GetIntervalAsync(ct);
-                if (!await settings.IsPausedAsync(ct)) await RunOnceAsync(scope.ServiceProvider, ct);
+                // Без расширения цикл не запускаем: при подключении оно разбудит цикл (ExtEventHandler).
+                if (!ext.IsConnected) logger.LogInformation("Extension not connected, waiting");
+                else if (!await settings.IsPausedAsync(ct)) await RunOnceAsync(scope.ServiceProvider, ct);
             }
             var delay = TimeSpan.FromSeconds(Random.Shared.Next(min, Math.Max(min, max) + 1));
             logger.LogDebug("Next cycle in {Delay}", delay);
