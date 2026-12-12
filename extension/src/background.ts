@@ -162,15 +162,24 @@ function waitTabComplete(tabId: number, timeoutMs = 30000): Promise<void> {
   });
 }
 
-/** Content script может быть ещё не готов: повторяем ping. */
+/** Content script может быть ещё не готов: повторяем ping. Если вкладка открыта
+ *  до установки/перезагрузки расширения, скрипта в ней нет — перезагружаем её один раз. */
 async function askContent(tabId: number, req: ContentRequest): Promise<unknown> {
-  for (let i = 0; i < 20; i++) {
-    try {
-      await chrome.tabs.sendMessage(tabId, { cmd: 'ping' } satisfies ContentRequest);
-      break;
-    } catch {
-      await new Promise((r) => setTimeout(r, 500));
+  const ping = async () => {
+    for (let i = 0; i < 10; i++) {
+      try {
+        await chrome.tabs.sendMessage(tabId, { cmd: 'ping' } satisfies ContentRequest);
+        return true;
+      } catch {
+        await new Promise((r) => setTimeout(r, 500));
+      }
     }
+    return false;
+  };
+  if (!(await ping())) {
+    await chrome.tabs.reload(tabId);
+    await waitTabComplete(tabId);
+    await ping();
   }
   const res = (await chrome.tabs.sendMessage(tabId, req)) as ContentResponse;
   if (!res.ok) throw Object.assign(new Error(res.error), { selector: res.selector });
