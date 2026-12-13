@@ -1,0 +1,3 @@
+# Скрипты и Dockerfile запускаются в Linux-контейнерах: всегда LF, даже при клоне на Windows.
+*.sh text eol=lf
+Dockerfile text eol=lf
