@@ -20,6 +20,7 @@ import {
   type ReadAllMessagesArgs,
   type ReadMessagesArgs,
   type SendMessageArgs,
+  type SetProxyArgs,
   type SetTrackedArgs,
   type TrackToggle,
 } from '../../extension/src/protocol';
@@ -71,9 +72,26 @@ const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 // ---------- браузер ----------
 let context: BrowserContext;
+const PROXY_KEY = 'instagramProxy';
+let restarting = false;
+
+/** Прокси из настроек веб-интерфейса (state.json) в формате Playwright. */
+function proxyOption(): { server: string; username?: string; password?: string } | undefined {
+  const raw = (state[PROXY_KEY] as string | undefined)?.trim();
+  if (!raw) return undefined;
+  const u = new URL(raw);
+  return {
+    server: `${u.protocol}//${u.host}`,
+    username: u.username ? decodeURIComponent(u.username) : undefined,
+    password: u.password ? decodeURIComponent(u.password) : undefined,
+  };
+}
 
 async function launch(): Promise<void> {
+  const proxy = proxyOption();
+  log('info', proxy ? `proxy ${proxy.server}${proxy.username ? ' (with auth)' : ''}` : 'no proxy');
   context = await chromium.launchPersistentContext(PROFILE_DIR, {
+    proxy,
     headless: HEADLESS,
     executablePath: env('CHROMIUM_PATH') || undefined,
     viewport: { width: 1280, height: 860 },
@@ -99,6 +117,7 @@ async function launch(): Promise<void> {
     log('warn', `FIXTURE_HTML is set: Instagram is replaced by ${fixture}`);
   }
   context.on('close', () => {
+    if (restarting) return;
     log('error', 'browser closed, exiting');
     process.exit(1);
   });
@@ -161,6 +180,16 @@ async function execute(cmd: Command): Promise<unknown> {
     case 'send_message': {
       const args = cmd.payload as SendMessageArgs;
       return askPage(await openUrl(threadUrl(args.threadId)), { cmd: 'send_message', text: args.text });
+    }
+    case 'set_proxy': {
+      const proxy = (cmd.payload as SetProxyArgs).proxy.trim();
+      if (proxy === ((state[PROXY_KEY] as string | undefined) ?? '')) return { changed: false };
+      setState(PROXY_KEY, proxy);
+      // Прокси задаётся только при запуске Chromium: выходим, Docker (restart: unless-stopped) запустит заново.
+      log('warn', 'proxy changed, restarting browser');
+      restarting = true;
+      setTimeout(() => void context.close().finally(() => process.exit(0)), 1000);
+      return { changed: true };
     }
     case 'set_tracked': {
       const args = cmd.payload as SetTrackedArgs;

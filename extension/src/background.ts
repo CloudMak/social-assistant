@@ -165,6 +165,8 @@ async function execute(cmd: Command): Promise<unknown> {
       await chrome.storage.local.set({ [TRACKED_KEY]: args.threadIds });
       return { count: args.threadIds.length };
     }
+    case 'set_proxy':
+      return { ignored: true }; // прокси расширения — настройки самого Chrome
     default:
       throw new Error(`Unknown command: ${(cmd as Command).type}`);
   }

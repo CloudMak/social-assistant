@@ -77,4 +77,15 @@ public class LogicTests
     [InlineData("А ты? 🙂", true)]
     [InlineData("Хорошего дня!", false)]
     public void MyQuestionDetected(string text, bool expected) => Assert.Equal(expected, ChatService.IsQuestion(text));
+
+    [Theory]
+    [InlineData("", true)]
+    [InlineData("http://1.2.3.4:8080", true)]
+    [InlineData("http://user:p%40ss@proxy.example.com:3128", true)]
+    [InlineData("socks5://127.0.0.1:1080", true)]
+    [InlineData("socks5://u:p@127.0.0.1:1080", false)]
+    [InlineData("http://proxy.example.com", false)]
+    [InlineData("ftp://proxy:21", false)]
+    [InlineData("proxy:8080", false)]
+    public void ProxyValidated(string proxy, bool ok) => Assert.Equal(ok, SettingsStore.ValidateProxy(proxy) is null);
 }

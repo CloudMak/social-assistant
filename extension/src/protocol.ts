@@ -6,7 +6,7 @@ export const HUB_COMMAND = 'Command';
 /** Расширение → сервер. */
 export const HUB_EVENT = 'Event';
 
-export type CommandType = 'ping' | 'read_chats' | 'read_messages' | 'read_all_messages' | 'send_message' | 'set_tracked';
+export type CommandType = 'ping' | 'read_chats' | 'read_messages' | 'read_all_messages' | 'send_message' | 'set_tracked' | 'set_proxy';
 
 export interface Command {
   type: CommandType;
@@ -33,6 +33,11 @@ export interface SendMessageArgs {
 /** Полный список отслеживаемых тредов: workflow присылает при старте расширения и после каждого изменения. */
 export interface SetTrackedArgs {
   threadIds: string[];
+}
+
+/** Прокси для Instagram (настройка в веб-интерфейсе). Пусто — без прокси. Расширение его игнорирует. */
+export interface SetProxyArgs {
+  proxy: string;
 }
 
 /** Нажатие кнопки у чата в списке: добавить/убрать из отслеживаемых. */

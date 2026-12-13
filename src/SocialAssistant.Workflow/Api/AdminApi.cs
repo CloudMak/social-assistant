@@ -44,12 +44,14 @@ public static class AdminApi
 
         api.MapGet("/settings", (SettingsStore settings, CancellationToken ct) => settings.GetAllAsync(ct));
 
-        api.MapPut("/settings", async (AppSettings body, SettingsStore settings, LoopSignal signal, CancellationToken ct) =>
+        api.MapPut("/settings", async (AppSettings body, SettingsStore settings, LoopSignal signal, ExtensionClient ext, CancellationToken ct) =>
         {
             var error = await settings.SaveAllAsync(body, ct);
             if (error is not null) return Results.BadRequest(new { error });
             signal.Reschedule(); // новый интервал применяется сразу, без внепланового прохода
-            return Results.Ok(await settings.GetAllAsync(ct));
+            var saved = await settings.GetAllAsync(ct);
+            await ext.FireAsync(ExtCommandTypes.SetProxy, new SetProxyArgs(saved.InstagramProxy), ct); // браузер перезапустится, только если прокси изменился
+            return Results.Ok(saved);
         });
 
         // ---------- контакты ----------

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using SocialAssistant.Workflow.Data;
@@ -26,9 +27,10 @@ public sealed record AppSettings(
     int NewsCacheHours,
     int WeightContext,
     int WeightEvent,
-    int WeightList);
+    int WeightList,
+    string InstagramProxy = "");
 
-public sealed class SettingsStore(AppDb db, IOptions<WorkflowOptions> options)
+public sealed partial class SettingsStore(AppDb db, IOptions<WorkflowOptions> options)
 {
     public const string DefaultPersona =
         "Ты пишешь от моего имени в личной переписке в Instagram с новым знакомым. " +
@@ -77,6 +79,21 @@ public sealed class SettingsStore(AppDb db, IOptions<WorkflowOptions> options)
     public Task<bool> IsDryRunAsync(CancellationToken ct) => GetBoolAsync("dryrun", options.Value.DryRun, ct);
     public Task<int> GetChatDelayAsync(CancellationToken ct) => GetIntAsync("chat_delay", options.Value.ChatDelaySeconds, ct);
 
+    public Task<string> GetProxyAsync(CancellationToken ct) => GetStringAsync("instagram_proxy", "", ct);
+
+    /// <summary>Проверяет адрес прокси. Пусто — без прокси. Возвращает текст ошибки или null.</summary>
+    public static string? ValidateProxy(string? proxy)
+    {
+        if (string.IsNullOrWhiteSpace(proxy)) return null;
+        var m = ProxyFormat().Match(proxy.Trim());
+        if (!m.Success) return "Прокси: http://[логин:пароль@]хост:порт, https://… или socks5://хост:порт.";
+        if (m.Groups["scheme"].Value == "socks5" && m.Groups["auth"].Success) return "Прокси: Chromium не поддерживает логин и пароль для socks5, используй http-прокси.";
+        return null;
+    }
+
+    [GeneratedRegex(@"^(?<scheme>https?|socks5)://(?<auth>[^@/\s]+@)?[^:/@\s]+:\d{1,5}/?$")]
+    private static partial Regex ProxyFormat();
+
     public async Task<AppSettings> GetAllAsync(CancellationToken ct)
     {
         var (min, max) = await GetIntervalAsync(ct);
@@ -100,7 +117,8 @@ public sealed class SettingsStore(AppDb db, IOptions<WorkflowOptions> options)
             await GetIntAsync("news_cache_hours", 12, ct),
             await GetIntAsync("weight_context", 50, ct),
             await GetIntAsync("weight_event", 30, ct),
-            await GetIntAsync("weight_list", 20, ct));
+            await GetIntAsync("weight_list", 20, ct),
+            await GetProxyAsync(ct));
     }
 
     public Task<string> GetRawAsync(string key, CancellationToken ct) => GetStringAsync(key, "", ct);
@@ -125,6 +143,7 @@ public sealed class SettingsStore(AppDb db, IOptions<WorkflowOptions> options)
         if (s.NewsCacheHours is < 1 or > 168) return "Новости переиспользуются: от 1 до 168 ч.";
         if (s.WeightContext < 0 || s.WeightEvent < 0 || s.WeightList < 0 || s.WeightContext + s.WeightEvent + s.WeightList == 0)
             return "Веса вопросов: не меньше 0, хотя бы один больше 0.";
+        if (ValidateProxy(s.InstagramProxy) is { } proxyError) return proxyError;
 
         await SetBoolAsync("paused", s.Paused, ct);
         await SetBoolAsync("dryrun", s.DryRun, ct);
@@ -145,6 +164,7 @@ public sealed class SettingsStore(AppDb db, IOptions<WorkflowOptions> options)
         await SetIntAsync("weight_context", s.WeightContext, ct);
         await SetIntAsync("weight_event", s.WeightEvent, ct);
         await SetIntAsync("weight_list", s.WeightList, ct);
+        await SetAsync("instagram_proxy", (s.InstagramProxy ?? "").Trim(), ct);
         return null;
     }
 }

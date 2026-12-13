@@ -10,6 +10,8 @@ public sealed class ExtEventHandler(
     public async Task OnExtensionConnectedAsync(CancellationToken ct)
     {
         using var scope = scopes.CreateScope();
+        var proxy = await scope.ServiceProvider.GetRequiredService<SettingsStore>().GetProxyAsync(ct);
+        await ext.FireAsync(ExtCommandTypes.SetProxy, new SetProxyArgs(proxy), ct);
         await scope.ServiceProvider.GetRequiredService<TrackingService>().PushToExtensionAsync(ct);
         signal.Wake(); // сразу пройти чаты, не дожидаясь следующего интервала
     }

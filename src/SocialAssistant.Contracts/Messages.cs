@@ -28,6 +28,8 @@ public static class ExtCommandTypes
     public const string ReadAllMessages = "read_all_messages";
     public const string SendMessage = "send_message";
     public const string SetTracked = "set_tracked";
+    /// <summary>Прокси для Instagram: браузер перезапускается, если значение изменилось.</summary>
+    public const string SetProxy = "set_proxy";
 }
 
 public static class ExtEventTypes
@@ -56,6 +58,9 @@ public sealed record BotNotification(string Text);
 
 /// <summary>Полный список отслеживаемых тредов для кнопок в расширении.</summary>
 public sealed record SetTrackedArgs(List<string> ThreadIds);
+
+/// <summary>Прокси браузера для Instagram: http://[user:pass@]host:port или socks5://host:port; пусто — без прокси.</summary>
+public sealed record SetProxyArgs(string Proxy);
 
 /// <summary>Нажатие кнопки «отслеживать» у чата в расширении.</summary>
 public sealed record TrackToggle(string ThreadId, string Title, bool Track);
