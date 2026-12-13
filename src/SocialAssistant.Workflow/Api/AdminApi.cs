@@ -48,7 +48,7 @@ public static class AdminApi
         {
             var error = await settings.SaveAllAsync(body, ct);
             if (error is not null) return Results.BadRequest(new { error });
-            signal.Wake(); // новый интервал и пауза применяются сразу
+            signal.Reschedule(); // новый интервал применяется сразу, без внепланового прохода
             return Results.Ok(await settings.GetAllAsync(ct));
         });
 

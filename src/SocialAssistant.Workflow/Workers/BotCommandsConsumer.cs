@@ -103,7 +103,7 @@ public sealed partial class BotCommandsConsumer(
                     break;
                 }
                 await settings.SetIntervalAsync(parsed.Value.Min, parsed.Value.Max, ct);
-                signal.Wake();
+                signal.Reschedule();
                 reply = $"⏱ Период: {FormatSeconds(parsed.Value.Min)} – {FormatSeconds(parsed.Value.Max)}";
                 break;
             }

@@ -9,6 +9,8 @@ public sealed class WorkflowLoop(
 {
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
+        var run = true;
+        var cycleEnd = DateTimeOffset.UtcNow;
         while (!ct.IsCancellationRequested)
         {
             int min, max;
@@ -19,12 +21,18 @@ public sealed class WorkflowLoop(
                 (min, max) = await settings.GetIntervalAsync(ct);
                 paused = await settings.IsPausedAsync(ct);
             }
-            // Без браузера цикл не запускаем: при подключении он разбудит цикл (ExtEventHandler).
-            if (!ext.IsConnected) logger.LogInformation("Extension not connected, waiting");
-            else if (!paused) await runner.RunAsync(null, RunMode.Loop, notifyErrors: true, ct);
-            var delay = TimeSpan.FromSeconds(Random.Shared.Next(min, Math.Max(min, max) + 1));
-            logger.LogDebug("Next cycle in {Delay}", delay);
-            await signal.WaitAsync(delay, ct);
+            if (run)
+            {
+                // Без браузера цикл не запускаем: при подключении он разбудит цикл (ExtEventHandler).
+                if (!ext.IsConnected) logger.LogInformation("Extension not connected, waiting");
+                else if (!paused) await runner.RunAsync(null, RunMode.Loop, notifyErrors: true, ct);
+                cycleEnd = DateTimeOffset.UtcNow;
+            }
+            // Интервал считается от конца прошлого прохода; новые настройки только пересчитывают ожидание.
+            var delay = cycleEnd + TimeSpan.FromSeconds(Random.Shared.Next(min, Math.Max(min, max) + 1)) - DateTimeOffset.UtcNow;
+            if (delay < TimeSpan.Zero) delay = TimeSpan.Zero;
+            logger.LogInformation("Next cycle in {Delay:mm\\:ss} (interval {Min}–{Max} s)", delay, min, max);
+            run = await signal.WaitAsync(delay, ct);
         }
     }
 }

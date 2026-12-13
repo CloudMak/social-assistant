@@ -1,16 +1,26 @@
 namespace SocialAssistant.Workflow.Services;
 
-/// <summary>Будит цикл раньше срока: после /interval, /resume, /track.</summary>
+/// <summary>
+/// Будит цикл раньше срока. Wake — пройти чаты сейчас (/track, /resume, подключение браузера).
+/// Reschedule — только пересчитать ожидание по новым настройкам, без внепланового прохода.
+/// </summary>
 public sealed class LoopSignal
 {
-    private TaskCompletionSource _tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private TaskCompletionSource<bool> _tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    public void Wake() => Interlocked.Exchange(ref _tcs, new(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
+    public void Wake() => Signal(runNow: true);
+    public void Reschedule() => Signal(runNow: false);
 
-    public async Task WaitAsync(TimeSpan delay, CancellationToken ct)
+    private void Signal(bool runNow) =>
+        Interlocked.Exchange(ref _tcs, new(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult(runNow);
+
+    /// <summary>Ждёт до срока или сигнала. Возвращает true — проходить сейчас, false — только пересчитать ожидание.</summary>
+    public async Task<bool> WaitAsync(TimeSpan delay, CancellationToken ct)
     {
-        var wake = Volatile.Read(ref _tcs).Task;
-        await Task.WhenAny(Task.Delay(delay, ct), wake);
+        var signal = Volatile.Read(ref _tcs).Task;
+        var timer = Task.Delay(delay, ct);
+        var done = await Task.WhenAny(timer, signal);
         ct.ThrowIfCancellationRequested();
+        return done == timer || signal.Result;
     }
 }
