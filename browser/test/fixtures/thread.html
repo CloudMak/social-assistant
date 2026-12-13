@@ -1,0 +1,42 @@
+<!doctype html>
+<!-- Упрощённая копия вёрстки instagram.com/direct/t/<id>/ (декабрь 2026): только то, на что опираются селекторы. -->
+<html><head><meta charset="utf-8"><title>Instagram</title>
+<style>
+  body { margin: 0; font: 14px system-ui; }
+  main { display: flex; height: 100vh; }
+  [role="navigation"] { width: 400px; border-right: 1px solid #ddd; }
+  [data-fixture="item"] { display: flex; align-items: center; gap: 8px; height: 72px; padding: 0 12px; }
+  [data-fixture="item"] img { width: 48px; height: 48px; }
+  .pane { flex: 1; display: flex; flex-direction: column; }
+  .feed { flex: 1; padding: 12px; }
+  .row { display: flex; margin: 4px 0; }
+  .row.mine { justify-content: flex-end; }
+  [role="textbox"] { border: 1px solid #ccc; min-height: 20px; margin: 12px; padding: 6px; }
+</style></head>
+<body>
+<main role="main">
+  <div role="navigation" aria-label="Thread list">
+    <div role="button" tabindex="0" aria-pressed="true" data-fixture="item">
+      <img alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="><div><span dir="auto">Alice</span><br><span dir="auto">Fine. Going to the beach</span></div>
+    </div>
+    <div role="button" tabindex="0" aria-pressed="false" data-fixture="item">
+      <img alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="><div><span dir="auto">Bob</span><br><span dir="auto">See you</span></div>
+    </div>
+  </div>
+  <div class="pane">
+    <div class="feed">
+      <div class="row"><div><span dir="auto">Hi! How are you?</span></div><div role="button" aria-label="React to message from alice_ig">☺</div></div>
+      <div class="row mine"><div><span dir="auto">Great, thanks. And you?</span></div><div role="button" aria-label="React to message from me_user">☺</div></div>
+      <div class="row"><div><span dir="auto">Fine. Going to the beach tomorrow</span></div><div role="button" aria-label="React to message from alice_ig">☺</div></div>
+    </div>
+    <div role="textbox" contenteditable="true" aria-placeholder="Message..."></div>
+  </div>
+</main>
+<script>
+  document.querySelector('[role="textbox"]').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    window.__sent = e.target.textContent;
+    e.target.textContent = '';
+  });
+</script>
+</body></html>

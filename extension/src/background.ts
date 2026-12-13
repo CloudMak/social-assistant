@@ -41,15 +41,19 @@ function log(level: LogLevelName, message: string, source: LogEntry['source'] = 
   if (pendingLogs.length > 100) pendingLogs.shift();
   void flushLogs();
 }
+let flushing = false;
 async function flushLogs(): Promise<void> {
-  while (pendingLogs.length && connection?.state === HubConnectionState.Connected) {
-    const entry = pendingLogs[0];
-    try {
-      await connection.invoke(HUB_EVENT, { type: 'log', payload: entry } satisfies ExtEvent);
+  if (flushing) return; // два параллельных сброса отправили бы одну строку дважды
+  flushing = true;
+  try {
+    while (pendingLogs.length && connection?.state === HubConnectionState.Connected) {
+      await connection.invoke(HUB_EVENT, { type: 'log', payload: pendingLogs[0] } satisfies ExtEvent);
       pendingLogs.shift();
-    } catch {
-      return;
     }
+  } catch {
+    // нет соединения: отправим после переподключения
+  } finally {
+    flushing = false;
   }
 }
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));

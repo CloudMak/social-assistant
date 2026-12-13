@@ -1,0 +1,21 @@
+{
+  "name": "social-assistant-browser",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc --noEmit",
+    "start": "node dist/main.js",
+    "test": "node test/page-test.mjs"
+  },
+  "dependencies": {
+    "@microsoft/signalr": "^9.0.19",
+    "playwright": "1.66.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.7.0"
+  }
+}

@@ -9,3 +9,4 @@ appsettings.*.local.json
 secrets/
 node_modules/
 extension/dist/
+browser/dist/

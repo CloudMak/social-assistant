@@ -2,7 +2,8 @@
 // В списке нет id тредов, поэтому расширение запоминает «имя чата → id»:
 // когда открыт /direct/t/<id>, активный элемент списка (aria-pressed=true) даёт имя.
 // Если id чата ещё не известен, кнопка сначала открывает чат и берёт id из адреса.
-import { TRACKED_KEY, remoteLog, type BackgroundRequest, type ContentResponse } from './protocol';
+import { platform } from './platform';
+import { TRACKED_KEY } from './protocol';
 import { currentThreadId, itemTitle, query, threadItems } from './selectors';
 
 export const THREAD_MAP_KEY = 'threadMap';
@@ -37,7 +38,7 @@ async function learnCurrent(): Promise<void> {
   const title = itemTitle(active);
   if (title && threadMap[title] !== id) {
     threadMap = { ...threadMap, [title]: id };
-    await chrome.storage.local.set({ [THREAD_MAP_KEY]: threadMap });
+    await platform().set(THREAD_MAP_KEY, threadMap);
   }
 }
 
@@ -81,11 +82,10 @@ async function toggle(item: HTMLElement): Promise<void> {
   const title = itemTitle(item);
   try {
     const threadId = await resolveThreadId(item, title);
-    const req: BackgroundRequest = { cmd: 'track_toggle', toggle: { threadId, title, track: !tracked.has(threadId) } };
-    const res = (await chrome.runtime.sendMessage(req)) as ContentResponse;
+    const res = await platform().trackToggle({ threadId, title, track: !tracked.has(threadId) });
     if (!res.ok) alert(`Social Assistant: ${res.error}`);
   } catch (e) {
-    remoteLog('warn', `toggle "${title}" failed: ${e instanceof Error ? e.message : String(e)}`);
+    platform().log('warn', `toggle "${title}" failed: ${e instanceof Error ? e.message : String(e)}`);
     alert(`Social Assistant: ${e instanceof Error ? e.message : String(e)}`);
   }
 }
@@ -95,13 +95,13 @@ export async function initTracker(): Promise<void> {
   style.textContent = STYLE;
   document.head.appendChild(style);
 
-  const stored = await chrome.storage.local.get([TRACKED_KEY, THREAD_MAP_KEY]);
-  tracked = new Set((stored[TRACKED_KEY] as string[] | undefined) ?? []);
-  threadMap = (stored[THREAD_MAP_KEY] as Record<string, string> | undefined) ?? {};
-  chrome.storage.onChanged.addListener((changes, area) => {
-    if (area !== 'local') return;
-    if (changes[TRACKED_KEY]) tracked = new Set((changes[TRACKED_KEY].newValue as string[] | undefined) ?? []);
-    if (changes[THREAD_MAP_KEY]) threadMap = (changes[THREAD_MAP_KEY].newValue as Record<string, string> | undefined) ?? {};
+  const p = platform();
+  tracked = new Set((await p.get<string[]>(TRACKED_KEY)) ?? []);
+  threadMap = (await p.get<Record<string, string>>(THREAD_MAP_KEY)) ?? {};
+  p.onChange((key, value) => {
+    if (key === TRACKED_KEY) tracked = new Set((value as string[] | undefined) ?? []);
+    else if (key === THREAD_MAP_KEY) threadMap = (value as Record<string, string> | undefined) ?? {};
+    else return;
     decorate();
   });
 

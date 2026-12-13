@@ -82,13 +82,7 @@ export interface LogEntry {
   message: string;
 }
 
-/** content script → background → workflow. Ошибки отправки игнорируются. */
-export function remoteLog(level: LogLevelName, message: string): void {
-  console[level](`[SA] ${message}`);
-  chrome.runtime.sendMessage({ cmd: 'log', level, message } satisfies BackgroundRequest).catch(() => {});
-}
-
-/** chrome.storage.local: ключ со списком отслеживаемых threadId. */
+/** Ключ хранилища со списком отслеживаемых threadId. */
 export const TRACKED_KEY = 'trackedThreadIds';
 
 export type ContentResponse =

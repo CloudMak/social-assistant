@@ -55,7 +55,27 @@ services:
       Workflow__DryRun: ${WORKFLOW__DRYRUN}
       Extension__Token: ${EXT_TOKEN}
     ports:
-      - "127.0.0.1:${WORKFLOW_HOST_PORT:-5080}:8080"   # SignalR-хаб для Chrome-расширения
+      - "127.0.0.1:${WORKFLOW_HOST_PORT:-5080}:8080"   # SignalR-хаб (браузер в контейнере или Chrome-расширение)
+
+  # Chromium под управлением Playwright вместо Chrome-расширения. Вход в Instagram — один раз
+  # через noVNC: http://localhost:6080/vnc.html. Профиль (сессия Instagram) хранится в томе browserdata.
+  browser:
+    build:
+      context: .
+      dockerfile: browser/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      - workflow
+    shm_size: 1gb
+    environment:
+      SERVER_URL: http://workflow:8080
+      EXT_TOKEN: ${EXT_TOKEN}
+      VNC_PASSWORD: ${VNC_PASSWORD:-}
+      TZ: ${BROWSER_TZ:-Asia/Ho_Chi_Minh}
+    volumes:
+      - browserdata:/data
+    ports:
+      - "127.0.0.1:${BROWSER_VNC_PORT:-6080}:6080"   # noVNC
 
   telegrambot:
     build:
@@ -75,3 +95,4 @@ services:
 volumes:
   pgdata:
   rabbitdata:
+  browserdata:
