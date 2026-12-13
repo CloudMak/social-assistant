@@ -17,6 +17,7 @@ import {
   type ExtEvent,
   type LogEntry,
   type LogLevelName,
+  type ReadAllMessagesArgs,
   type ReadMessagesArgs,
   type SendMessageArgs,
   type SetTrackedArgs,
@@ -150,6 +151,11 @@ async function execute(cmd: Command): Promise<unknown> {
     case 'read_messages': {
       const args = cmd.payload as ReadMessagesArgs;
       const data = (await askPage(await openUrl(threadUrl(args.threadId)), { cmd: 'read_messages', limit: args.limit })) as object;
+      return { threadId: args.threadId, ...data };
+    }
+    case 'read_all_messages': {
+      const args = cmd.payload as ReadAllMessagesArgs;
+      const data = (await askPage(await openUrl(threadUrl(args.threadId)), { cmd: 'read_all_messages', max: args.max })) as object;
       return { threadId: args.threadId, ...data };
     }
     case 'send_message': {

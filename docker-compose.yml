@@ -54,8 +54,9 @@ services:
       Workflow__MaxIntervalSeconds: ${WORKFLOW__MAXINTERVALSECONDS}
       Workflow__DryRun: ${WORKFLOW__DRYRUN}
       Extension__Token: ${EXT_TOKEN}
+      Ui__Password: ${UI_PASSWORD:-}
     ports:
-      - "127.0.0.1:${WORKFLOW_HOST_PORT:-5080}:8080"   # SignalR-хаб (браузер в контейнере или Chrome-расширение)
+      - "127.0.0.1:${WORKFLOW_HOST_PORT:-5080}:8080"   # веб-интерфейс http://localhost:5080 и SignalR-хаб браузера
 
   # Chromium под управлением Playwright вместо Chrome-расширения. Вход в Instagram — один раз
   # через noVNC: http://localhost:6080/vnc.html. Профиль (сессия Instagram) хранится в томе browserdata.

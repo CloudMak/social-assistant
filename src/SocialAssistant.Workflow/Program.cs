@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using SocialAssistant.Contracts;
 using SocialAssistant.Workflow;
+using SocialAssistant.Workflow.Api;
 using SocialAssistant.Workflow.Data;
 using SocialAssistant.Workflow.Hubs;
 using SocialAssistant.Workflow.Services;
@@ -12,6 +13,7 @@ builder.Services.Configure<RabbitOptions>(builder.Configuration.GetSection("Rabb
 builder.Services.Configure<WorkflowOptions>(builder.Configuration.GetSection("Workflow"));
 builder.Services.Configure<OpenAIOptions>(builder.Configuration.GetSection("OpenAI"));
 builder.Services.Configure<ExtensionOptions>(builder.Configuration.GetSection("Extension"));
+builder.Services.Configure<UiOptions>(builder.Configuration.GetSection("Ui"));
 
 builder.Services.AddDbContext<AppDb>(o => o.UseNpgsql(builder.Configuration.GetConnectionString("Postgres")));
 
@@ -29,6 +31,8 @@ builder.Services.AddSingleton<ExtEventHandler>();
 builder.Services.AddSingleton<Notifier>();
 builder.Services.AddSingleton<LoopSignal>();
 builder.Services.AddSingleton<AiService>();
+builder.Services.AddSingleton<WorkflowRunner>();
+builder.Services.AddSingleton<BroadcastService>();
 builder.Services.AddScoped<SettingsStore>();
 builder.Services.AddScoped<TrackingService>();
 builder.Services.AddScoped<ChatService>();
@@ -55,8 +59,12 @@ for (var attempt = 1; ; attempt++)
     }
 }
 
+app.UseUiPassword(builder.Configuration["Ui:Password"] ?? "");
 app.UseWebSockets();
+app.UseDefaultFiles();
+app.UseStaticFiles(); // веб-интерфейс: wwwroot/index.html
 app.MapHub<ExtensionHub>(ExtensionHub.Path);
+app.MapAdminApi();
 app.MapGet("/health", (ExtensionClient ext) => Results.Ok(new { status = "ok", extensionConnected = ext.IsConnected }));
 
 await app.RunAsync();

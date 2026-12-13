@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using SocialAssistant.Contracts;
@@ -9,7 +8,7 @@ namespace SocialAssistant.Workflow.Workers;
 
 /// <summary>Команды владельца из Telegram (очередь bot.commands).</summary>
 public sealed partial class BotCommandsConsumer(
-    RabbitBus bus, IServiceScopeFactory scopes, Notifier notifier, LoopSignal signal, ILogger<BotCommandsConsumer> logger)
+    RabbitBus bus, IServiceScopeFactory scopes, Notifier notifier, LoopSignal signal, BroadcastService broadcast)
     : BackgroundService
 {
     public const string Help =
@@ -91,7 +90,7 @@ public sealed partial class BotCommandsConsumer(
 
             case "broadcast":
                 if (args.Length == 0) { reply = "Напиши текст: /broadcast &lt;вопрос или информация&gt;"; break; }
-                _ = Task.Run(() => BroadcastAsync(args, ct), ct);
+                broadcast.Start(args, ct);
                 reply = "📣 Рассылка запущена, пришлю отчёт.";
                 break;
 
@@ -150,44 +149,6 @@ public sealed partial class BotCommandsConsumer(
         await notifier.SendAsync(reply, ct);
     }
 
-    private async Task BroadcastAsync(string intent, CancellationToken ct)
-    {
-        try
-        {
-            using var scope = scopes.CreateScope();
-            var sp = scope.ServiceProvider;
-            var tracking = sp.GetRequiredService<TrackingService>();
-            var chatService = sp.GetRequiredService<ChatService>();
-            var ai = sp.GetRequiredService<AiService>();
-            var o = sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<WorkflowOptions>>().Value;
-
-            var chats = await tracking.ActiveAsync(ct);
-            var ok = 0;
-            var report = new StringBuilder();
-            foreach (var chat in chats)
-            {
-                try
-                {
-                    var text = await ai.BroadcastAsync(intent, await chatService.RecentAsync(chat.Id, ct), await chatService.FactsAsync(chat.Id, ct), ct);
-                    await chatService.SendAsync(chat, "broadcast", text, null, ct);
-                    ok++;
-                }
-                catch (Exception e) when (e is not OperationCanceledException)
-                {
-                    logger.LogError(e, "Broadcast to {Thread} failed", chat.ThreadId);
-                    report.AppendLine($"✗ {Notifier.ChatLink(chat.ThreadId, chat.Title)}: {Notifier.Esc(e.Message)}");
-                }
-                await Task.Delay(TimeSpan.FromSeconds(Random.Shared.Next(o.BroadcastMinDelaySeconds, o.BroadcastMaxDelaySeconds)), ct);
-            }
-            await notifier.SendAsync($"📣 Рассылка завершена: {ok}/{chats.Count}\n{report}", ct);
-        }
-        catch (Exception e) when (e is not OperationCanceledException)
-        {
-            logger.LogError(e, "Broadcast failed");
-            await notifier.SendAsync($"⚠️ Рассылка упала: {Notifier.Esc(e.Message)}", ct);
-        }
-    }
-
     [GeneratedRegex(@"^\s*(\d+)\s*([sm]?)\s*(?:[-–\s]\s*(\d+)\s*([sm]?))?\s*$", RegexOptions.IgnoreCase)]
     private static partial Regex IntervalRegex();
 
@@ -204,5 +165,5 @@ public sealed partial class BotCommandsConsumer(
         return (min, max);
     }
 
-    private static string FormatSeconds(int s) => s % 60 == 0 ? $"{s / 60} мин" : s >= 60 ? $"{s / 60} мин {s % 60} с" : $"{s} с";
+    internal static string FormatSeconds(int s) => s % 60 == 0 ? $"{s / 60} мин" : s >= 60 ? $"{s / 60} мин {s % 60} с" : $"{s} с";
 }

@@ -42,6 +42,8 @@ async function handle(req: ContentRequest): Promise<unknown> {
       return readChats();
     case 'read_messages':
       return readMessages(req.limit);
+    case 'read_all_messages':
+      return readAllMessages(req.max);
     case 'send_message':
       return sendMessage(req.text);
   }
@@ -127,6 +129,44 @@ async function readMessages(limit: number): Promise<{ title: string; messages: C
   return {
     title: active ? itemTitle(active) : '',
     messages: raw.slice(-limit).map((m) => ({ fromMe: m.author === me, text: m.text })),
+  };
+}
+
+/** Прокручиваемый контейнер ленты: ближайший предок сообщения с overflow auto/scroll. */
+function findScroller(main: HTMLElement): HTMLElement | null {
+  let p = query('messageAuthorButton', main)?.parentElement ?? null;
+  while (p && p !== document.body) {
+    const st = getComputedStyle(p);
+    if (/(auto|scroll)/.test(st.overflowY) && p.scrollHeight > p.clientHeight + 10) return p;
+    p = p.parentElement;
+  }
+  return null;
+}
+
+/** Вся история: прокручиваем ленту вверх, пока подгружаются новые сообщения (или набралось max). */
+async function readAllMessages(max: number): Promise<{ title: string; messages: ChatMessage[] }> {
+  const main = await waitFor('main', () => query('main'));
+  await waitFor('input', () => query('input'));
+  await sleep(1500);
+  const scroller = findScroller(main);
+  let count = queryAll('messageAuthorButton', main).length;
+  if (scroller) {
+    // Отрицательное значение — «до упора вверх» и для обычной ленты, и для column-reverse.
+    for (let i = 0, stable = 0; i < 300 && stable < 3 && count < max; i++) {
+      scroller.scrollTop = -scroller.scrollHeight;
+      await sleep(rand(1200, 2200)); // как человек, и даём Instagram подгрузить
+      const n = queryAll('messageAuthorButton', main).length;
+      stable = n === count ? stable + 1 : 0;
+      count = n;
+    }
+  }
+  const raw = scanMessages(main);
+  const me = await ownUsername(raw, main);
+  const active = query('activeThreadItem');
+  platform().log('info', `read_all_messages: ${raw.length} messages${scroller ? '' : ' (no scroll container)'}, me=${me ?? '?'}`);
+  return {
+    title: active ? itemTitle(active) : '',
+    messages: raw.slice(-max).map((m) => ({ fromMe: m.author === me, text: m.text })),
   };
 }
 

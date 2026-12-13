@@ -8,7 +8,7 @@
   [data-fixture="item"] { display: flex; align-items: center; gap: 8px; height: 72px; padding: 0 12px; }
   [data-fixture="item"] img { width: 48px; height: 48px; }
   .pane { flex: 1; display: flex; flex-direction: column; }
-  .feed { flex: 1; padding: 12px; }
+  .feed { flex: 1; padding: 12px; overflow-y: auto; max-height: 50px; }
   .row { display: flex; margin: 4px 0; }
   .row.mine { justify-content: flex-end; }
   [role="textbox"] { border: 1px solid #ccc; min-height: 20px; margin: 12px; padding: 6px; }
@@ -33,6 +33,20 @@
   </div>
 </main>
 <script>
+  // Как в Instagram: при прокрутке ленты до верха подгружаются более старые сообщения (один раз).
+  const feed = document.querySelector('.feed');
+  let older = [['alice_ig', 'Hello! Nice to meet you'], ['me_user', 'Nice to meet you too']];
+  feed.scrollTop = feed.scrollHeight;
+  feed.addEventListener('scroll', () => {
+    if (feed.scrollTop > 0 || !older.length) return;
+    for (const [author, text] of older.reverse()) {
+      const row = document.createElement('div');
+      row.className = author === 'me_user' ? 'row mine' : 'row';
+      row.innerHTML = `<div><span dir="auto">${text}</span></div><div role="button" aria-label="React to message from ${author}">☺</div>`;
+      feed.prepend(row);
+    }
+    older = [];
+  });
   document.querySelector('[role="textbox"]').addEventListener('keydown', (e) => {
     if (e.key !== 'Enter') return;
     window.__sent = e.target.textContent;

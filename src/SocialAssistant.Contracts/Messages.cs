@@ -24,6 +24,8 @@ public static class ExtCommandTypes
     public const string Ping = "ping";
     public const string ReadChats = "read_chats";
     public const string ReadMessages = "read_messages";
+    /// <summary>Вся история чата: расширение прокручивает ленту вверх до начала.</summary>
+    public const string ReadAllMessages = "read_all_messages";
     public const string SendMessage = "send_message";
     public const string SetTracked = "set_tracked";
 }
@@ -37,6 +39,7 @@ public static class ExtEventTypes
 }
 
 public sealed record ReadMessagesArgs(string ThreadId, int Limit);
+public sealed record ReadAllMessagesArgs(string ThreadId, int Max);
 public sealed record SendMessageArgs(string ThreadId, string Text);
 public sealed record ChatInfo(string ThreadId, string Title);
 public sealed record ChatMessageDto(bool FromMe, string Text);

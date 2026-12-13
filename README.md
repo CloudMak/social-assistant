@@ -43,6 +43,10 @@ cd extension && npm install && npm run build
 ```
 Chrome → `chrome://extensions` → режим разработчика → «Загрузить распакованное» → `extension/dist`. Адрес сервиса и `EXT_TOKEN` берутся из `.env` при сборке.
 
+## Веб-интерфейс
+
+http://localhost:5080 — контакты и факты, «Проанализировать контакт» (все сообщения чата → факты через ИИ), Execute / Execute from scratch (для всех или одного; from scratch только показывает текст, ничего не отправляет и не сохраняет), настройки (пауза между чатами, интервал, персона, стиль, длина сообщения), команды бота и тесты. Пароль — `UI_PASSWORD` в `.env` (логин любой).
+
 ## Команды Telegram
 
 `/status`, `/chats`, `/track`, `/untrack`, `/broadcast`, `/interval 10s 10m`, `/pause`, `/resume`, `/dryrun on|off`, `/addq`, `/questions`.

@@ -63,6 +63,19 @@ await check('read_messages: сообщения, порядок, свои/чуж�
   assert.equal(state.ownUsername, 'me_user');
 });
 
+await check('read_all_messages: лента прокручена вверх, старые сообщения подгружены', async () => {
+  const res = await ask({ cmd: 'read_all_messages', max: 1000 });
+  assert.ok(res.ok, res.error);
+  assert.deepEqual(res.data.messages.map((m) => m.text), [
+    'Hello! Nice to meet you',
+    'Nice to meet you too',
+    'Hi! How are you?',
+    'Great, thanks. And you?',
+    'Fine. Going to the beach tomorrow',
+  ]);
+  assert.deepEqual(res.data.messages.map((m) => m.fromMe), [false, true, false, true, false]);
+});
+
 await check('read_chats: чаты с известным id', async () => {
   const res = await ask({ cmd: 'read_chats' });
   assert.ok(res.ok, res.error);

@@ -6,7 +6,7 @@ export const HUB_COMMAND = 'Command';
 /** Расширение → сервер. */
 export const HUB_EVENT = 'Event';
 
-export type CommandType = 'ping' | 'read_chats' | 'read_messages' | 'send_message' | 'set_tracked';
+export type CommandType = 'ping' | 'read_chats' | 'read_messages' | 'read_all_messages' | 'send_message' | 'set_tracked';
 
 export interface Command {
   type: CommandType;
@@ -17,6 +17,12 @@ export interface Command {
 export interface ReadMessagesArgs {
   threadId: string;
   limit: number;
+}
+
+/** Вся история чата (до max сообщений): лента прокручивается вверх до начала. */
+export interface ReadAllMessagesArgs {
+  threadId: string;
+  max: number;
 }
 
 export interface SendMessageArgs {
@@ -66,6 +72,7 @@ export type ContentRequest =
   | { cmd: 'ping' }
   | { cmd: 'read_chats' }
   | { cmd: 'read_messages'; limit: number }
+  | { cmd: 'read_all_messages'; max: number }
   | { cmd: 'send_message'; text: string };
 
 /** content script → background. */

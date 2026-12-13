@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <link rel="icon" href="data:,">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SocialAssistant</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>SocialAssistant</h1>
+  <div id="status" class="status"></div>
+</header>
+
+<nav>
+  <button data-tab="contacts" class="active">Контакты</button>
+  <button data-tab="settings">Настройки</button>
+  <button data-tab="commands">Команды</button>
+  <button data-tab="log">Журнал</button>
+</nav>
+
+<main>
+  <!-- Контакты -->
+  <section id="tab-contacts">
+    <div class="toolbar">
+      <button id="exec-all" class="primary" title="Пройти по всем отслеживаемым сейчас, по обычным правилам">Execute: все</button>
+      <button id="scratch-all" title="Как будто бот ещё ничего не писал: только предпросмотр, ничего не отправляется">Execute from scratch: все</button>
+      <span class="spacer"></span>
+      <label><input type="checkbox" id="show-all"> показать убранные</label>
+    </div>
+    <form id="track-form" class="inline">
+      <input id="track-input" placeholder="Ссылка на чат instagram.com/direct/t/… или id" required>
+      <button>Добавить в наблюдение</button>
+    </form>
+    <div id="results" class="results hidden"></div>
+    <table id="chats">
+      <thead><tr><th>Контакт</th><th>Сообщ.</th><th>Факты</th><th>Проверен</th><th>Действие ИИ</th><th>Последнее сообщение</th><th></th></tr></thead>
+      <tbody></tbody>
+    </table>
+
+    <div id="detail" class="detail hidden">
+      <div class="detail-head">
+        <h2 id="detail-title"></h2>
+        <div class="buttons">
+          <button data-act="exec" class="primary">Execute</button>
+          <button data-act="scratch">Execute from scratch</button>
+          <button data-act="analyze" title="Скачать всю историю чата и выделить факты через ИИ">Проанализировать контакт</button>
+          <button data-act="reset" title="Тест: забыть, что ИИ уже отвечал в этом чате">Сбросить состояние</button>
+          <button data-act="untrack" class="danger">Убрать из наблюдения</button>
+          <button data-act="close">✕</button>
+        </div>
+      </div>
+      <div class="cols">
+        <div>
+          <h3>Факты о собеседнике</h3>
+          <ul id="facts" class="facts"></ul>
+          <form id="fact-form" class="inline">
+            <input id="fact-input" placeholder="Новый факт" required>
+            <button>Добавить</button>
+          </form>
+        </div>
+        <div>
+          <h3>Переписка <small id="msg-count"></small></h3>
+          <div id="messages" class="messages"></div>
+          <h3>Что писал ИИ</h3>
+          <ul id="chat-sent" class="sent"></ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Настройки -->
+  <section id="tab-settings" class="hidden">
+    <form id="settings-form" class="settings">
+      <fieldset>
+        <legend>Работа</legend>
+        <label><input type="checkbox" name="paused"> Пауза</label>
+        <label><input type="checkbox" name="dryRun"> Dry-run: черновики в Telegram вместо отправки</label>
+        <label>Интервал workflow, с: от <input type="number" name="intervalMinSeconds" min="10" max="600" required>
+          до <input type="number" name="intervalMaxSeconds" min="10" max="600" required></label>
+        <p class="hint">Каждый цикл стартует через случайное время из диапазона, 10 с – 10 мин.</p>
+        <label>Пауза между чатами, с: <input type="number" name="chatDelaySeconds" min="0" max="120" required></label>
+        <p class="hint">Чтобы чаты не сканировались мгновенно один за другим.</p>
+      </fieldset>
+      <fieldset>
+        <legend>ИИ</legend>
+        <label class="block">Персона
+          <textarea name="persona" rows="5" required></textarea></label>
+        <label class="block">Стиль
+          <textarea name="style" rows="3" placeholder="Например: дружелюбно, с юмором, на «ты», без смайликов"></textarea></label>
+        <label>Слов в сообщении: от <input type="number" name="wordsMin" min="1" max="200" required>
+          до <input type="number" name="wordsMax" min="1" max="200" required></label>
+      </fieldset>
+      <button class="primary">Сохранить</button>
+      <span id="settings-saved" class="saved hidden">Сохранено</span>
+    </form>
+  </section>
+
+  <!-- Команды -->
+  <section id="tab-commands" class="hidden">
+    <div class="card">
+      <h3>Управление</h3>
+      <div class="buttons">
+        <button id="cmd-pause">Пауза</button>
+        <button id="cmd-resume">Продолжить</button>
+        <button id="cmd-dry-on">Dry-run: вкл</button>
+        <button id="cmd-dry-off" class="danger">Dry-run: выкл (отправлять)</button>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Рассылка</h3>
+      <p class="hint">Каждому отслеживаемому — уникальное сообщение. Идёт в фоне с паузами 1–3 мин, отчёт придёт в Telegram.</p>
+      <form id="broadcast-form">
+        <textarea id="broadcast-text" rows="3" placeholder="Вопрос или информация для всех" required></textarea>
+        <button>Запустить рассылку</button>
+      </form>
+    </div>
+    <div class="card">
+      <h3>Вопросы из списка</h3>
+      <ul id="questions" class="facts"></ul>
+      <form id="question-form" class="inline">
+        <input id="question-input" placeholder="Новый вопрос" required>
+        <button>Добавить</button>
+      </form>
+    </div>
+    <div class="card">
+      <h3>Тесты</h3>
+      <div class="buttons">
+        <button id="cmd-ping" title="Проверить, что браузер отвечает">Ping браузера</button>
+        <button id="cmd-ai" title="Короткий запрос к OpenAI: проверка ключа и модели">Проверить OpenAI</button>
+        <button id="cmd-exec-all">Execute: все</button>
+        <button id="cmd-scratch-all">Execute from scratch: все</button>
+      </div>
+      <p class="hint">Для одного контакта — кнопки в карточке контакта.</p>
+    </div>
+  </section>
+
+  <!-- Журнал -->
+  <section id="tab-log" class="hidden">
+    <ul id="sent" class="sent"></ul>
+  </section>
+</main>
+
+<div id="toast" class="toast hidden"></div>
+<script src="app.js"></script>
+</body>
+</html>
