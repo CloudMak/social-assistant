@@ -120,12 +120,15 @@ async function broadcast(key: string, value: unknown): Promise<void> {
   );
 }
 
+const NEED_LOGIN = 'Instagram: нужно войти в аккаунт в браузере контейнера (noVNC, http://localhost:6080/vnc.html)';
+const isLoginPage = (url: string) => /\/accounts\/(login|signup|emailsignup)|\/challenge|\/two_factor/.test(url);
+
 async function openUrl(url: string): Promise<Page> {
   const page = workPage();
+  // Пока человек входит в Instagram, вкладку не трогаем: переход сбросил бы форму входа.
+  if (isLoginPage(page.url())) throw new Error(NEED_LOGIN);
   if (page.url() !== url) await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
-  if (page.url().includes('/accounts/login') || page.url().includes('/challenge')) {
-    throw new Error('Instagram: нужно войти в аккаунт в браузере контейнера (noVNC, http://localhost:6080/vnc.html)');
-  }
+  if (isLoginPage(page.url())) throw new Error(NEED_LOGIN);
   await page.waitForFunction(() => !!window.__sa, undefined, { timeout: 30000 });
   return page;
 }
