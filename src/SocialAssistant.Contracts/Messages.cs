@@ -42,7 +42,8 @@ public sealed record ReadMessagesArgs(string ThreadId, int Limit);
 public sealed record ReadAllMessagesArgs(string ThreadId, int Max);
 public sealed record SendMessageArgs(string ThreadId, string Text);
 public sealed record ChatInfo(string ThreadId, string Title);
-public sealed record ChatMessageDto(bool FromMe, string Text);
+/// <summary>SentAt — время из разделителя с датой в ленте Instagram (начало группы сообщений), если найден.</summary>
+public sealed record ChatMessageDto(bool FromMe, string Text, DateTimeOffset? SentAt = null);
 public sealed record ReadMessagesResult(string ThreadId, string Title, List<ChatMessageDto> Messages);
 
 // ---------- Telegram-бот ↔ Workflow ----------

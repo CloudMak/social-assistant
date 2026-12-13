@@ -158,7 +158,14 @@ async function loadMessages() {
   const msgs = await api('GET', `/chats/${selected.id}/messages?take=200`);
   $('#msg-count').textContent = `(последние ${msgs.length} из ${selected.messages})`;
   const box = $('#messages');
-  box.innerHTML = msgs.map((m) => `<div class="msg ${m.fromMe ? 'me' : ''}">${esc(m.text)}</div>`).join('') || '<small>Сообщений нет</small>';
+  box.innerHTML =
+    msgs
+      .map(
+        (m, i) =>
+          (m.sentAt && m.sentAt !== msgs[i - 1]?.sentAt ? `<div class="stamp">${fmt(m.sentAt)}</div>` : '') +
+          `<div class="msg ${m.fromMe ? 'me' : ''}">${esc(m.text)}</div>`,
+      )
+      .join('') || '<small>Сообщений нет</small>';
   box.scrollTop = box.scrollHeight;
 }
 

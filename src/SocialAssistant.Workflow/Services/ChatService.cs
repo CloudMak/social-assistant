@@ -77,10 +77,17 @@ public sealed class ChatService(
             if (!mode.IgnoreRules)
             {
                 if (ownInRow >= s.MaxConsecutiveOwn) return ChatRunResult.Skip(chat, $"уже {ownInRow} моих сообщений подряд без ответа (предел {s.MaxConsecutiveOwn})");
-                var lastActivity = last.SeenAt > chat.LastActionAt ? last.SeenAt : chat.LastActionAt;
+                // Последнее сообщение — по дате из Instagram (если её не видно — когда бот его увидел);
+                // действие ИИ (в том числе черновик) тоже считается активностью, чтобы не писать каждый цикл.
+                var lastMessageAt = last.SentAt ?? last.SeenAt;
+                var byBot = chat.LastActionAt > lastMessageAt;
+                var lastActivity = byBot ? chat.LastActionAt : lastMessageAt;
                 var idle = DateTimeOffset.UtcNow - lastActivity;
                 if (idle < TimeSpan.FromHours(s.IdleHours))
-                    return ChatRunResult.Skip(chat, $"тишина в чате {idle.TotalHours:0.#} ч из {s.IdleHours} ч (последняя активность {ai.ToLocal(lastActivity):dd.MM HH:mm})");
+                {
+                    var what = byBot ? "последнее действие ИИ" : last.SentAt is null ? "сообщение замечено ботом" : "последнее сообщение";
+                    return ChatRunResult.Skip(chat, $"тишина в чате {idle.TotalHours:0.#} ч из {s.IdleHours} ч ({what} {ai.ToLocal(lastActivity):dd.MM HH:mm})");
+                }
                 if (await LimitReasonAsync(s, mode, ct) is { } why) return ChatRunResult.Skip(chat, why);
             }
             var silence = mode.IgnoreRules ? "from scratch" : $"тишина ≥ {s.IdleHours} ч";
@@ -239,7 +246,7 @@ public sealed class ChatService(
         await db.Messages.Where(m => m.ChatId == chat.Id).ExecuteDeleteAsync(ct);
         var seq = 0L;
         foreach (var m in read.Messages)
-            db.Messages.Add(new StoredMessage { ChatId = chat.Id, Seq = ++seq, FromMe = m.FromMe, Text = m.Text });
+            db.Messages.Add(new StoredMessage { ChatId = chat.Id, Seq = ++seq, FromMe = m.FromMe, Text = m.Text, SentAt = m.SentAt });
         await db.SaveChangesAsync(ct);
 
         var history = await HistoryAsync(chat.Id, int.MaxValue, ct);
@@ -262,7 +269,11 @@ public sealed class ChatService(
         var start = NewMessagesStart(stored, incoming);
         var seq = stored.Count > 0 ? stored[^1].Seq : 0;
         foreach (var m in incoming.Skip(start))
-            db.Messages.Add(new StoredMessage { ChatId = chat.Id, Seq = ++seq, FromMe = m.FromMe, Text = m.Text });
+            db.Messages.Add(new StoredMessage { ChatId = chat.Id, Seq = ++seq, FromMe = m.FromMe, Text = m.Text, SentAt = m.SentAt });
+        // Уже сохранённым (до появления дат) проставляем время, если теперь оно видно.
+        if (start > 0)
+            for (int i = start - 1, k = stored.Count - 1; i >= 0 && k >= 0 && stored[k].FromMe == incoming[i].FromMe && stored[k].Text == incoming[i].Text; i--, k--)
+                if (stored[k].SentAt is null && incoming[i].SentAt is { } at) stored[k].SentAt = at;
     }
 
     internal static int NewMessagesStart(IReadOnlyList<StoredMessage> stored, IReadOnlyList<ChatMessageDto> incoming)

@@ -92,7 +92,7 @@ public static class AdminApi
         });
 
         api.MapGet("/chats/{id:int}/messages", async (int id, int? take, ChatService chats, CancellationToken ct) =>
-            (await chats.HistoryAsync(id, Math.Clamp(take ?? 100, 1, 5000), ct)).Select(m => new { m.Seq, m.FromMe, m.Text }));
+            (await chats.HistoryAsync(id, Math.Clamp(take ?? 100, 1, 5000), ct)).Select(m => new { m.Seq, m.FromMe, m.Text, m.SentAt }));
 
         api.MapGet("/chats/{id:int}/sent", async (int id, AppDb db, CancellationToken ct) =>
             await db.SentLog.Where(s => s.ChatId == id).OrderByDescending(s => s.Id).Take(50)

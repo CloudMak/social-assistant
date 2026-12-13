@@ -55,11 +55,15 @@ await check('read_messages: сообщения, порядок, свои/чуж�
   const res = await ask({ cmd: 'read_messages', limit: 30 });
   assert.ok(res.ok, res.error);
   assert.equal(res.data.title, 'Alice');
-  assert.deepEqual(res.data.messages, [
-    { fromMe: false, text: 'Hi! How are you?' },
-    { fromMe: true, text: 'Great, thanks. And you?' },
-    { fromMe: false, text: 'Fine. Going to the beach tomorrow' },
-  ]);
+  const local = (iso) => (iso ? new Date(iso).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' }) : iso);
+  assert.deepEqual(
+    res.data.messages.map((m) => ({ ...m, sentAt: local(m.sentAt) })),
+    [
+      { fromMe: false, text: 'Hi! How are you?', sentAt: '01/12/2026, 09:00' },
+      { fromMe: true, text: 'Great, thanks. And you?', sentAt: '01/12/2026, 09:00' },
+      { fromMe: false, text: 'Fine. Going to the beach tomorrow', sentAt: '03/12/2026, 18:30' },
+    ],
+  );
   assert.equal(state.ownUsername, 'me_user');
 });
 

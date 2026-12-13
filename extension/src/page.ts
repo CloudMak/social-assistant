@@ -1,6 +1,7 @@
 // Код страницы Instagram Web: читает и пишет в DOM по командам.
 // Работает и в Chrome-расширении (content.ts), и в контейнере с Playwright (browser/).
 import { platform } from './platform';
+import { parseStamp } from './timestamps';
 import type { ChatInfo, ChatMessage, ContentRequest, ContentResponse } from './protocol';
 import {
   AUTHOR_LABEL_PREFIX,
@@ -63,6 +64,8 @@ interface RawMessage {
   author: string;
   text: string;
   centerX: number;
+  /** Время из ближайшего разделителя с датой выше (ISO), если он есть. */
+  sentAt?: string;
 }
 
 /** Сообщения в ленте в порядке документа. Автор — из aria-label кнопки реакции. */
@@ -83,6 +86,16 @@ function scanMessages(main: HTMLElement): RawMessage[] {
   const list = [...rows.keys()].filter((r) => ![...rows.keys()].some((o) => o !== r && r.contains(o)));
   list.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
 
+  // Разделители с датой: короткий текст, разбирается как дата, не внутри сообщения.
+  const stamps: { el: HTMLElement; at: Date }[] = [];
+  for (const el of queryAll('text', main)) {
+    if (el.querySelector('span[dir="auto"], div[dir="auto"]')) continue;
+    if (list.some((r) => r.contains(el))) continue;
+    const at = parseStamp(el.innerText);
+    if (at) stamps.push({ el, at });
+  }
+  const before = (a: Node, b: Node) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
   const out: RawMessage[] = [];
   for (const row of list) {
     const textEl = queryAll('text', row).find((t) => t.innerText.trim());
@@ -92,7 +105,8 @@ function scanMessages(main: HTMLElement): RawMessage[] {
     const prev = out[out.length - 1];
     if (prev && prev.author === author && prev.text === text) continue;
     const r = textEl.getBoundingClientRect();
-    out.push({ author, text, centerX: r.left + r.width / 2 });
+    const stamp = stamps.filter((st) => before(st.el, row)).pop();
+    out.push({ author, text, centerX: r.left + r.width / 2, sentAt: stamp?.at.toISOString() });
   }
   return out;
 }
@@ -125,10 +139,11 @@ async function readMessages(limit: number): Promise<{ title: string; messages: C
   const me = await ownUsername(raw, main);
   const active = query('activeThreadItem');
   const authors = [...new Set(raw.map((m) => m.author))];
-  platform().log('info', `read_messages: ${raw.length} messages, authors [${authors.join(', ')}], me=${me ?? '?'}`);
+  const lastAt = raw[raw.length - 1]?.sentAt;
+  platform().log('info', `read_messages: ${raw.length} messages, authors [${authors.join(', ')}], me=${me ?? '?'}, last at ${lastAt ?? '?'}`);
   return {
     title: active ? itemTitle(active) : '',
-    messages: raw.slice(-limit).map((m) => ({ fromMe: m.author === me, text: m.text })),
+    messages: raw.slice(-limit).map((m) => ({ fromMe: m.author === me, text: m.text, sentAt: m.sentAt })),
   };
 }
 
@@ -166,7 +181,7 @@ async function readAllMessages(max: number): Promise<{ title: string; messages: 
   platform().log('info', `read_all_messages: ${raw.length} messages${scroller ? '' : ' (no scroll container)'}, me=${me ?? '?'}`);
   return {
     title: active ? itemTitle(active) : '',
-    messages: raw.slice(-max).map((m) => ({ fromMe: m.author === me, text: m.text })),
+    messages: raw.slice(-max).map((m) => ({ fromMe: m.author === me, text: m.text, sentAt: m.sentAt })),
   };
 }
 

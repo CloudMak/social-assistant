@@ -50,6 +50,8 @@ export interface ChatInfo {
 export interface ChatMessage {
   fromMe: boolean;
   text: string;
+  /** Время сообщения (ISO, UTC) по разделителю с датой в ленте; нет — если разделителя выше не видно. */
+  sentAt?: string;
 }
 
 export interface ReadMessagesResult {

@@ -54,6 +54,7 @@ for (var attempt = 1; ; attempt++)
         await db.Database.EnsureCreatedAsync();
         // Миграций нет (EnsureCreated): новые колонки в существующей базе добавляем сами.
         await db.Database.ExecuteSqlRawAsync("ALTER TABLE \"SentLog\" ADD COLUMN IF NOT EXISTS \"Branch\" text NULL");
+        await db.Database.ExecuteSqlRawAsync("ALTER TABLE \"Messages\" ADD COLUMN IF NOT EXISTS \"SentAt\" timestamp with time zone NULL");
         break;
     }
     catch (Exception e) when (attempt < 30)

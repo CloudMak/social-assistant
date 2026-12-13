@@ -45,7 +45,10 @@ public sealed class StoredMessage
     public long Seq { get; set; }
     public bool FromMe { get; set; }
     public required string Text { get; set; }
+    /// <summary>Когда бот впервые увидел сообщение.</summary>
     public DateTimeOffset SeenAt { get; set; } = DateTimeOffset.UtcNow;
+    /// <summary>Время сообщения в Instagram (по разделителю с датой), если известно.</summary>
+    public DateTimeOffset? SentAt { get; set; }
 }
 
 /// <summary>Факт о собеседнике, извлечённый ИИ из переписки.</summary>
