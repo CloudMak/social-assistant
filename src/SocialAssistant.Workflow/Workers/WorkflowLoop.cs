@@ -21,7 +21,7 @@ public sealed class WorkflowLoop(
             }
             // Без браузера цикл не запускаем: при подключении он разбудит цикл (ExtEventHandler).
             if (!ext.IsConnected) logger.LogInformation("Extension not connected, waiting");
-            else if (!paused) await runner.RunAsync(null, RunMode.Normal, notifyErrors: true, ct);
+            else if (!paused) await runner.RunAsync(null, RunMode.Loop, notifyErrors: true, ct);
             var delay = TimeSpan.FromSeconds(Random.Shared.Next(min, Math.Max(min, max) + 1));
             logger.LogDebug("Next cycle in {Delay}", delay);
             await signal.WaitAsync(delay, ct);

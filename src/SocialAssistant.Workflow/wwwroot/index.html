@@ -25,7 +25,8 @@
   <section id="tab-contacts">
     <div class="toolbar">
       <button id="exec-all" class="primary" title="Пройти по всем отслеживаемым сейчас, по обычным правилам">Execute: все</button>
-      <button id="scratch-all" title="Как будто бот ещё ничего не писал: только предпросмотр, ничего не отправляется">Execute from scratch: все</button>
+      <button id="scratch-all" title="Как будто бот ещё ничего не писал: без проверок тишины, лимитов и «уже ответил»">Execute from scratch: все</button>
+      <label title="Только показать, что бот напишет: ничего не отправляется и не сохраняется. Без галочки сообщения уходят в Instagram."><input type="checkbox" id="exec-test" checked> Test (не отправлять)</label>
       <span class="spacer"></span>
       <label><input type="checkbox" id="show-all"> показать убранные</label>
     </div>
@@ -91,6 +92,30 @@
           <textarea name="style" rows="3" placeholder="Например: дружелюбно, с юмором, на «ты», без смайликов"></textarea></label>
         <label>Слов в сообщении: от <input type="number" name="wordsMin" min="1" max="200" required>
           до <input type="number" name="wordsMax" min="1" max="200" required></label>
+      </fieldset>
+      <fieldset>
+        <legend>Схема</legend>
+        <label><input type="checkbox" name="silentAfterMyQuestion"> Не писать, если последнее сообщение — мой вопрос</label>
+        <label>Писать первым после тишины в чате, ч: <input type="number" name="idleHours" min="1" max="720" required></label>
+        <p class="hint">Последнее сообщение моё и никто не писал столько часов → замечание (или вопрос, если моих подряд ≥ 3).</p>
+        <label>Максимум моих сообщений подряд без ответа: <input type="number" name="maxConsecutiveOwn" min="1" max="50" required></label>
+        <label>Веса типов вопроса: по контексту <input type="number" name="weightContext" min="0" max="100" required>
+          по событиям/личности <input type="number" name="weightEvent" min="0" max="100" required>
+          из списка <input type="number" name="weightList" min="0" max="100" required></label>
+        <p class="hint">Вопрос из списка не повторяется у одного человека; если неиспользованных нет — выбирается из двух других.</p>
+      </fieldset>
+      <fieldset>
+        <legend>Новости для замечаний</legend>
+        <label>Веб-поисков в день, не больше: <input type="number" name="webSearchPerDay" min="0" max="50" required></label>
+        <label>Найденное переиспользуется для других контактов, ч: <input type="number" name="newsCacheHours" min="1" max="168" required></label>
+        <p class="hint">Поиск через OpenAI стоит дороже обычного запроса. 0 — без поиска: замечания по старым новостям или комментарий по контексту.</p>
+      </fieldset>
+      <fieldset>
+        <legend>Ограничения отправки</legend>
+        <label>Тихие часы: с <input type="number" name="quietHoursStart" min="0" max="23" required>
+          до <input type="number" name="quietHoursEnd" min="0" max="23" required> (местное время)</label>
+        <label>Лимит сообщений в сутки: <input type="number" name="maxMessagesPerDay" min="0" max="1000" required></label>
+        <p class="hint">Действуют только на реальную отправку; черновики в dry-run идут всегда.</p>
       </fieldset>
       <button class="primary">Сохранить</button>
       <span id="settings-saved" class="saved hidden">Сохранено</span>

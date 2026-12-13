@@ -73,6 +73,8 @@ public sealed class SentLog
     public required string Text { get; set; }
     public int? QuestionTemplateId { get; set; }
     public bool DryRun { get; set; }
+    /// <summary>Какая ветка схемы сработала и почему.</summary>
+    public string? Branch { get; set; }
     public DateTimeOffset SentAt { get; set; } = DateTimeOffset.UtcNow;
 }
 

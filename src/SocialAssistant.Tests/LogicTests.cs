@@ -71,4 +71,10 @@ public class LogicTests
     {
         Assert.Equal(expected, TrackingService.ParseThreadId(input));
     }
+
+    [Theory]
+    [InlineData("Как прошли выходные?", true)]
+    [InlineData("А ты? 🙂", true)]
+    [InlineData("Хорошего дня!", false)]
+    public void MyQuestionDetected(string text, bool expected) => Assert.Equal(expected, ChatService.IsQuestion(text));
 }

@@ -64,3 +64,4 @@ td.last { max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-spa
 .toast { position: fixed; bottom: 16px; right: 16px; max-width: 480px; padding: 10px 14px; border-radius: 8px; background: var(--fg); color: #fff; box-shadow: 0 4px 16px #0003; white-space: pre-wrap; }
 .toast.error { background: var(--danger); }
 #chats tbody tr[data-id] { cursor: pointer; }
+.branch { color: var(--muted, #6b7280); font-size: 12px; margin-top: 2px; }

@@ -1,7 +1,9 @@
+#pragma warning disable OPENAI001 // Responses API (веб-поиск) в SDK помечен как preview
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 using OpenAI.Chat;
+using OpenAI.Responses;
 using SocialAssistant.Workflow.Data;
 
 namespace SocialAssistant.Workflow.Services;
@@ -16,6 +18,12 @@ public sealed class AiService(
     public const int MinContext = 10;
     /// <summary>Сообщений в одном запросе при анализе всей истории.</summary>
     private const int FactsChunk = 150;
+
+    private ResponsesClient? _responses;
+    private ResponsesClient Responses => _responses ??= string.IsNullOrEmpty(options.Value.Endpoint)
+        ? new ResponsesClient(options.Value.ApiKey)
+        : new ResponsesClient(new System.ClientModel.ApiKeyCredential(options.Value.ApiKey),
+            new ResponsesClientOptions { Endpoint = new Uri(options.Value.Endpoint) });
 
     private ChatClient? _client;
     private ChatClient Client => _client ??= string.IsNullOrEmpty(options.Value.Endpoint)
@@ -97,13 +105,41 @@ public sealed class AiService(
     public Task<string> ContextQuestionAsync(IReadOnlyList<StoredMessage> history, IReadOnlyList<ContactFact> facts, CancellationToken ct) =>
         GenerateAsync("Задай один интересный вопрос, продолжающий тему разговора или раскрывающий собеседника.", Last(history, 20), facts, ct);
 
-    public Task<string> EventQuestionAsync(IReadOnlyList<StoredMessage> history, IReadOnlyList<ContactFact> facts, CancellationToken ct)
+    public Task<string> EventQuestionAsync(
+        IReadOnlyList<StoredMessage> history, IReadOnlyList<ContactFact> facts, string? news, CancellationToken ct)
     {
         var now = LocalNow();
-        return GenerateAsync(
-            $"Сегодня {now:dd.MM.yyyy, dddd}. Задай один вопрос, связанный с жизнью в городе {wf.Value.City}: сезон, погода, праздники, " +
-            "места, события этого времени года — или с личностью собеседника по известным фактам. Не повторяй темы из переписки.",
+        var task = $"Сегодня {now:dd.MM.yyyy, dddd}. Задай один вопрос, связанный с жизнью в городе {wf.Value.City}: сезон, погода, праздники, " +
+            "места, события этого времени года — или с личностью собеседника по известным фактам. Не повторяй темы из переписки.";
+        if (!string.IsNullOrWhiteSpace(news)) task += "\n\nМожно опереться на одно из свежих событий:\n" + news;
+        return GenerateAsync(task, Last(history, MinContext), facts, ct);
+    }
+
+    /// <summary>Замечание «я заметил…» по одной новости из подборки, подходящей этому собеседнику.</summary>
+    public Task<string> RemarkAsync(IReadOnlyList<StoredMessage> history, IReadOnlyList<ContactFact> facts, string news, CancellationToken ct) =>
+        GenerateAsync(
+            "Переписка затихла. Напиши короткое замечание в духе «я заметил…» / «кстати, видел…» про одну новость, событие " +
+            "или интересный факт из подборки ниже — выбери то, что ближе этому собеседнику по фактам и переписке. " +
+            "Перескажи своими словами, не копируй. Не бери темы, которые уже были в переписке.\n\nПодборка:\n" + news,
             Last(history, MinContext), facts, ct);
+
+    /// <summary>
+    /// Подборка свежих новостей и событий через веб-поиск OpenAI. Дорого — вызывается с лимитом в день,
+    /// результат переиспользуется для других контактов (NewsService).
+    /// </summary>
+    public async Task<string> SearchNewsAsync(CancellationToken ct)
+    {
+        var now = LocalNow();
+        var prompt =
+            $"Сегодня {now:dd.MM.yyyy}. Найди в интернете 6–8 свежих (за последние дни) новостей и событий, о которых интересно " +
+            $"упомянуть в переписке с новым знакомым в городе {wf.Value.City}: события, фестивали, открытия мест, выставки, " +
+            "нетворкинги и встречи (в том числе для экспатов и предпринимателей), заметные новости мира и интересные факты. " +
+            "Без политики, катастроф и криминала. Каждый пункт — с новой строки, начиная с «- », 1–2 предложения по-русски, " +
+            "с датой или сроком, если есть. Без ссылок и без вступления.";
+        var opts = new CreateResponseOptions(options.Value.Model, [ResponseItem.CreateUserMessageItem(prompt)]);
+        opts.Tools.Add(ResponseTool.CreateWebSearchTool());
+        ResponseResult r = await Responses.CreateResponseAsync(opts, ct);
+        return r.GetOutputText().Trim();
     }
 
     public Task<string> RephraseTemplateAsync(string template, IReadOnlyList<StoredMessage> history, CancellationToken ct) =>

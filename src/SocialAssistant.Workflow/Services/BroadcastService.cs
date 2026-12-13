@@ -27,7 +27,7 @@ public sealed class BroadcastService(WorkflowRunner runner, Notifier notifier, I
                     try
                     {
                         var text = await ai.BroadcastAsync(intent, await chatService.RecentAsync(chat.Id, ct), await chatService.FactsAsync(chat.Id, ct), ct);
-                        await chatService.SendAsync(chat, "broadcast", text, null, ct);
+                        await chatService.SendAsync(chat, "broadcast", text, null, $"рассылка: {intent}", forceSend: false, ct);
                         sent++;
                     }
                     catch (Exception e) when (e is not OperationCanceledException)

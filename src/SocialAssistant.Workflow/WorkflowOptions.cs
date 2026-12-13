@@ -15,15 +15,7 @@ public sealed class WorkflowOptions
     public int AnalyzeMaxMessages { get; set; } = 1000;
     /// <summary>Сколько сообщений читать из чата за проход.</summary>
     public int ReadLimit { get; set; } = 30;
-    /// <summary>Через сколько часов без ответа писать снова.</summary>
-    public double FollowUpHours { get; set; } = 24;
-    /// <summary>Максимум моих сообщений подряд без ответа (защита от спама).</summary>
-    public int MaxConsecutiveOwn { get; set; } = 5;
-    public int MaxMessagesPerDay { get; set; } = 50;
     public string TimeZone { get; set; } = "Asia/Ho_Chi_Minh";
-    /// <summary>Тихие часы (локальное время), в них ничего не отправляется.</summary>
-    public int QuietHoursStart { get; set; } = 23;
-    public int QuietHoursEnd { get; set; } = 9;
     /// <summary>Город для вопросов «по событиям».</summary>
     public string City { get; set; } = "Хошимин";
     /// <summary>Пауза между сообщениями рассылки, секунды.</summary>

@@ -44,7 +44,7 @@ public sealed class WorkflowRunner(IServiceScopeFactory scopes, Notifier notifie
                 if (i > 0 && delay > 0) await Task.Delay(TimeSpan.FromSeconds(delay), ct);
                 try
                 {
-                    results.Add(await chatService.ProcessAsync(chat, ct, mode));
+                    results.Add(await chatService.ProcessAsync(chat, mode, ct));
                     _lastError = null;
                 }
                 catch (Exception e) when (e is not OperationCanceledException)

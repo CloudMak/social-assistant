@@ -36,6 +36,7 @@ builder.Services.AddSingleton<BroadcastService>();
 builder.Services.AddScoped<SettingsStore>();
 builder.Services.AddScoped<TrackingService>();
 builder.Services.AddScoped<ChatService>();
+builder.Services.AddScoped<NewsService>();
 
 builder.Services.AddHostedService<BotCommandsConsumer>();
 builder.Services.AddHostedService<WorkflowLoop>();
@@ -49,7 +50,10 @@ for (var attempt = 1; ; attempt++)
     try
     {
         using var scope = app.Services.CreateScope();
-        await scope.ServiceProvider.GetRequiredService<AppDb>().Database.EnsureCreatedAsync();
+        var db = scope.ServiceProvider.GetRequiredService<AppDb>();
+        await db.Database.EnsureCreatedAsync();
+        // Миграций нет (EnsureCreated): новые колонки в существующей базе добавляем сами.
+        await db.Database.ExecuteSqlRawAsync("ALTER TABLE \"SentLog\" ADD COLUMN IF NOT EXISTS \"Branch\" text NULL");
         break;
     }
     catch (Exception e) when (attempt < 30)

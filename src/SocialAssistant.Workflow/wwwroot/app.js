@@ -164,7 +164,8 @@ async function loadMessages() {
 
 const sentItem = (s, withChat) =>
   `<li><span class="tag ${s.dryRun ? 'draft' : 'sent'}">${s.dryRun ? 'черновик' : 'отправлено'}</span><span class="tag">${esc(s.kind)}</span>
-   ${withChat ? `<b>${esc(s.title)}</b>: ` : ''}${esc(s.text)} <time>${fmt(s.sentAt)}</time></li>`;
+   ${withChat ? `<b>${esc(s.title)}</b>: ` : ''}${esc(s.text)} <time>${fmt(s.sentAt)}</time>
+   ${s.branch ? `<div class="branch">↳ ${esc(s.branch)}</div>` : ''}</li>`;
 
 async function loadChatSent() {
   const sent = await api('GET', `/chats/${selected.id}/sent`);
@@ -204,18 +205,21 @@ $('#detail').addEventListener('click', async (e) => {
 const OUTCOME = { preview: 'предпросмотр', draft: 'черновик', sent: 'отправлено', skipped: 'пропуск', error: 'ошибка' };
 
 async function execute(button, chatId, fromScratch) {
+  const test = $('#exec-test').checked;
+  if (!test && !confirm('Test выключен: сообщения реально уйдут собеседникам в Instagram (даже при dry-run). Продолжить?')) return;
   await busy(button, async () => {
     const box = $('#results');
     box.classList.remove('hidden');
     box.innerHTML = '<small>Выполняется… (браузер читает чаты, ИИ пишет)</small>';
-    const results = await api('POST', '/execute', { chatId, fromScratch });
+    const results = await api('POST', '/execute', { chatId, fromScratch, test });
     box.innerHTML =
-      `<b>${fromScratch ? 'Execute from scratch' : 'Execute'}</b> <small>${new Date().toLocaleTimeString('ru-RU')}</small>` +
+      `<b>${fromScratch ? 'Execute from scratch' : 'Execute'}${test ? ' · Test' : ''}</b> <small>${new Date().toLocaleTimeString('ru-RU')}</small>` +
       (results
         .map(
           (r) => `<div class="result"><span class="tag ${r.outcome}">${OUTCOME[r.outcome] ?? r.outcome}</span>
           ${r.kind ? `<span class="tag">${esc(r.kind)}</span>` : ''}<b>${esc(r.title)}</b>:
-          ${r.text ? esc(r.text) : `<small>${esc(r.reason)}</small>`}</div>`,
+          ${r.text ? esc(r.text) : `<small>${esc(r.reason)}</small>`}
+          ${r.branch ? `<div class="branch">↳ ${esc(r.branch)}</div>` : ''}</div>`,
         )
         .join('') || '<div class="result"><small>Нет отслеживаемых контактов</small></div>');
     await loadChats();
@@ -242,18 +246,12 @@ async function loadSettings() {
 
 settingsForm.addEventListener('submit', (e) => {
   e.preventDefault();
-  const f = settingsForm.elements;
-  const body = {
-    paused: f.paused.checked,
-    dryRun: f.dryRun.checked,
-    intervalMinSeconds: Number(f.intervalMinSeconds.value),
-    intervalMaxSeconds: Number(f.intervalMaxSeconds.value),
-    chatDelaySeconds: Number(f.chatDelaySeconds.value),
-    persona: f.persona.value,
-    style: f.style.value,
-    wordsMin: Number(f.wordsMin.value),
-    wordsMax: Number(f.wordsMax.value),
-  };
+  const body = {};
+  for (const el of settingsForm.elements) {
+    if (!el.name) continue;
+    body[el.name] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? Number(el.value) : el.value;
+  }
+
   busy(e.submitter, async () => {
     await api('PUT', '/settings', body);
     $('#settings-saved').classList.remove('hidden');

@@ -17,7 +17,8 @@ public sealed record TrackRequest(string Input);
 public sealed record FactRequest(string Fact);
 public sealed record QuestionRequest(string Text);
 public sealed record BroadcastRequest(string Text);
-public sealed record ExecuteRequest(int? ChatId, bool FromScratch);
+/// <summary>Test — только показать текст; без Test сообщения уходят в Instagram (даже при dry-run).</summary>
+public sealed record ExecuteRequest(int? ChatId, bool FromScratch, bool Test = true);
 
 /// <summary>REST API веб-интерфейса (wwwroot): настройки, контакты, факты, тестовые запуски, команды бота.</summary>
 public static class AdminApi
@@ -95,7 +96,7 @@ public static class AdminApi
 
         api.MapGet("/chats/{id:int}/sent", async (int id, AppDb db, CancellationToken ct) =>
             await db.SentLog.Where(s => s.ChatId == id).OrderByDescending(s => s.Id).Take(50)
-                .Select(s => new { s.Id, s.Kind, s.Text, s.DryRun, s.SentAt }).ToListAsync(ct));
+                .Select(s => new { s.Id, s.Kind, s.Text, s.DryRun, s.Branch, s.SentAt }).ToListAsync(ct));
 
         // Кнопка «Проанализировать контакт»: вся история + факты через ИИ.
         api.MapPost("/chats/{id:int}/analyze", async (int id, WorkflowRunner runner, CancellationToken ct) =>
@@ -144,11 +145,11 @@ public static class AdminApi
             await db.Facts.Where(f => f.Id == id).ExecuteDeleteAsync(ct) > 0 ? Results.Ok() : Results.NotFound());
 
         // ---------- запуск ----------
-        // Execute: проход сейчас (все чаты или один). FromScratch: как будто бот ещё ничего не писал, только предпросмотр.
+        // Execute: проход сейчас (все чаты или один). FromScratch: как будто бот ещё ничего не писал. Test: только предпросмотр.
         api.MapPost("/execute", async (ExecuteRequest body, WorkflowRunner runner, ExtensionClient ext, CancellationToken ct) =>
         {
             if (!ext.IsConnected) return Results.BadRequest(new { error = "Браузер не подключён к workflow." });
-            var mode = body.FromScratch ? RunMode.FromScratch : RunMode.Normal;
+            var mode = new RunMode(IgnoreRules: body.FromScratch, Preview: body.Test, ForceSend: !body.Test);
             return Results.Ok(await runner.RunAsync(body.ChatId, mode, notifyErrors: false, ct));
         });
 
@@ -205,7 +206,7 @@ public static class AdminApi
 
         api.MapGet("/sent", async (AppDb db, CancellationToken ct) =>
             await db.SentLog.OrderByDescending(s => s.Id).Take(100)
-                .Join(db.Chats, s => s.ChatId, c => c.Id, (s, c) => new { s.Id, ChatId = c.Id, c.Title, s.Kind, s.Text, s.DryRun, s.SentAt })
+                .Join(db.Chats, s => s.ChatId, c => c.Id, (s, c) => new { s.Id, ChatId = c.Id, c.Title, s.Kind, s.Text, s.DryRun, s.Branch, s.SentAt })
                 .ToListAsync(ct));
     }
 

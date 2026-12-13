@@ -6,36 +6,47 @@ using SocialAssistant.Workflow.Data;
 namespace SocialAssistant.Workflow.Services;
 
 /// <summary>Как запущен проход по чату.</summary>
-public enum RunMode
+/// <param name="IgnoreRules">
+/// Execute from scratch: как будто бот раньше ничего не писал — без проверок «уже ответил», тишины N часов,
+/// предела моих сообщений подряд, тихих часов и дневного лимита. Решения схемы (вопрос/ответ/замечание) остаются.
+/// </param>
+/// <param name="Preview">Test: только показать текст — ничего не отправляется, в Telegram не пишется, состояние не меняется.</param>
+/// <param name="ForceSend">Отправить в Instagram даже при включённом dry-run (Execute без Test).</param>
+public sealed record RunMode(bool IgnoreRules = false, bool Preview = false, bool ForceSend = false)
 {
-    /// <summary>Обычный цикл (и кнопка Execute): все правила, dry-run по настройке.</summary>
-    Normal,
-    /// <summary>
-    /// Execute from scratch (тест): как будто бот раньше ничего не писал — без проверок «уже ответил»,
-    /// 24 ч, лимитов и тихих часов. Только черновик: ничего не отправляется и состояние чата не меняется.
-    /// </summary>
-    FromScratch,
+    /// <summary>Обычный цикл: все правила, dry-run по настройке.</summary>
+    public static readonly RunMode Loop = new();
 }
 
-/// <summary>Итог прохода по чату для веб-интерфейса.</summary>
-public sealed record ChatRunResult(int ChatId, string Title, string Outcome, string? Kind = null, string? Text = null, string? Reason = null)
+/// <summary>Итог прохода по чату для веб-интерфейса. Branch — какая ветка схемы сработала и почему.</summary>
+public sealed record ChatRunResult(
+    int ChatId, string Title, string Outcome, string? Kind = null, string? Text = null, string? Reason = null, string? Branch = null)
 {
     public static ChatRunResult Skip(TrackedChat c, string reason) => new(c.Id, c.Title, "skipped", Reason: reason);
 }
 
-/// <summary>Один проход по одному чату: прочитать, сохранить новое, решить, написать.</summary>
+/// <summary>
+/// Один проход по одному чату: прочитать, сохранить новое, решить по схеме (страница Workflow в Notion), написать.
+/// Собеседник написал: вопрос ко мне → ответ (личный → уход от ответа); иначе → комментарий.
+/// Последнее сообщение моё: мой вопрос → молчим (настройка); дальше, если в чате тишина N часов:
+/// 3+ моих подряд → вопрос (по контексту / по событиям или личности / из списка), иначе → замечание по новостям.
+/// </summary>
 public sealed class ChatService(
     AppDb db,
     ExtensionClient ext,
     AiService ai,
+    NewsService news,
     Notifier notifier,
     SettingsStore settings,
     IOptions<WorkflowOptions> options,
     ILogger<ChatService> logger)
 {
+    /// <summary>С этого числа моих сообщений подряд вместо замечания всегда вопрос.</summary>
+    public const int QuestionAfterOwn = 3;
+
     private readonly WorkflowOptions _o = options.Value;
 
-    public async Task<ChatRunResult> ProcessAsync(TrackedChat chat, CancellationToken ct, RunMode mode = RunMode.Normal)
+    public async Task<ChatRunResult> ProcessAsync(TrackedChat chat, RunMode mode, CancellationToken ct)
     {
         var read = await ext.SendAsync<ReadMessagesResult>(
             ExtCommandTypes.ReadMessages, new ReadMessagesArgs(chat.ThreadId, _o.ReadLimit), ct);
@@ -46,41 +57,50 @@ public sealed class ChatService(
 
         var history = await HistoryAsync(chat.Id, 30, ct);
         if (history.Count == 0) return ChatRunResult.Skip(chat, "в чате нет сообщений");
+        var s = await settings.GetAllAsync(ct);
         var last = history[^1];
-        var scratch = mode == RunMode.FromScratch;
         var run = new Run(chat, mode);
 
         if (!last.FromMe)
         {
             var signature = Signature(history);
-            if (!scratch && signature == chat.LastHandledSignature) return ChatRunResult.Skip(chat, "на последнее сообщение собеседника уже ответили");
-            if (!scratch && !await CanSendAsync(ct)) return ChatRunResult.Skip(chat, "тихие часы или дневной лимит");
+            if (!mode.IgnoreRules && signature == chat.LastHandledSignature) return ChatRunResult.Skip(chat, "на последнее сообщение собеседника уже ответили");
+            if (!mode.IgnoreRules && await LimitReasonAsync(s, mode, ct) is { } why) return ChatRunResult.Skip(chat, why);
             await ReplyToIncomingAsync(run, history, ct);
-            if (!scratch) chat.LastHandledSignature = signature;
+            if (!mode.Preview) chat.LastHandledSignature = signature;
         }
         else
         {
             var ownInRow = history.AsEnumerable().Reverse().TakeWhile(m => m.FromMe).Count();
-            if (!scratch)
+            if (s.SilentAfterMyQuestion && IsQuestion(last.Text))
+                return ChatRunResult.Skip(chat, "последнее сообщение — мой вопрос, ждём ответа");
+            if (!mode.IgnoreRules)
             {
-                if (DateTimeOffset.UtcNow - chat.LastActionAt < TimeSpan.FromHours(_o.FollowUpHours))
-                    return ChatRunResult.Skip(chat, $"последнее сообщение моё, писать снова через {_o.FollowUpHours} ч после прошлого действия ИИ ({ai.ToLocal(chat.LastActionAt):dd.MM HH:mm})");
-                if (ownInRow >= _o.MaxConsecutiveOwn) return ChatRunResult.Skip(chat, $"уже {ownInRow} моих сообщений подряд без ответа");
-                if (!await CanSendAsync(ct)) return ChatRunResult.Skip(chat, "тихие часы или дневной лимит");
+                if (ownInRow >= s.MaxConsecutiveOwn) return ChatRunResult.Skip(chat, $"уже {ownInRow} моих сообщений подряд без ответа (предел {s.MaxConsecutiveOwn})");
+                var lastActivity = last.SeenAt > chat.LastActionAt ? last.SeenAt : chat.LastActionAt;
+                var idle = DateTimeOffset.UtcNow - lastActivity;
+                if (idle < TimeSpan.FromHours(s.IdleHours))
+                    return ChatRunResult.Skip(chat, $"тишина в чате {idle.TotalHours:0.#} ч из {s.IdleHours} ч (последняя активность {ai.ToLocal(lastActivity):dd.MM HH:mm})");
+                if (await LimitReasonAsync(s, mode, ct) is { } why) return ChatRunResult.Skip(chat, why);
             }
-            // Правило из требований: если 3 последних сообщения мои — всегда вопрос.
-            if (ownInRow >= 3) await AskQuestionAsync(run, history, ct);
-            else await CommentOrQuestionAsync(run, history, ct);
+            var silence = mode.IgnoreRules ? "from scratch" : $"тишина ≥ {s.IdleHours} ч";
+            if (ownInRow >= QuestionAfterOwn)
+                await AskQuestionAsync(run, history, s, $"{silence}, моих сообщений подряд: {ownInRow} → вопрос", ct);
+            else
+                await RemarkAsync(run, history, $"{silence} → замечание", ct);
         }
-        if (!scratch) await db.SaveChangesAsync(ct);
+        if (!mode.Preview) await db.SaveChangesAsync(ct);
         return run.Result ?? ChatRunResult.Skip(chat, "ИИ вернул пустой текст");
     }
+
+    /// <summary>Вопрос ли это (для моих сообщений): по знаку вопроса.</summary>
+    internal static bool IsQuestion(string text) => text.Contains('?') || text.Contains('？');
 
     /// <summary>Состояние одного прохода: режим и что получилось.</summary>
     private sealed class Run(TrackedChat chat, RunMode mode)
     {
         public TrackedChat Chat { get; } = chat;
-        public bool Scratch { get; } = mode == RunMode.FromScratch;
+        public RunMode Mode { get; } = mode;
         public ChatRunResult? Result { get; set; }
     }
 
@@ -88,7 +108,7 @@ public sealed class ChatService(
     {
         var chat = run.Chat;
         var analysis = await ai.AnalyzeAsync(history, ct);
-        if (!run.Scratch)
+        if (!run.Mode.Preview)
         {
             foreach (var f in analysis.Facts) db.Facts.Add(new ContactFact { ChatId = chat.Id, Fact = f });
             await db.SaveChangesAsync(ct);
@@ -98,70 +118,83 @@ public sealed class ChatService(
         if (analysis.IsQuestion && analysis.IsPersonal)
         {
             var text = await ai.EvadeAsync(history, ct);
-            if (!run.Scratch)
+            if (!run.Mode.Preview)
                 await notifier.SendAsync(
                     $"❗ Личный вопрос в чате {Notifier.ChatLink(chat.ThreadId, chat.Title)}:\n<i>{Notifier.Esc(history[^1].Text)}</i>\n\nОтвет-уход: {Notifier.Esc(text)}", ct);
-            await SendAsync(run, "evade", text, null, ct);
+            await SendAsync(run, "evade", text, null, "вопрос ко мне, личный → уход от ответа", ct);
         }
         else if (analysis.IsQuestion)
         {
-            await SendAsync(run, "answer", await ai.AnswerAsync(history, facts, ct), null, ct);
+            await SendAsync(run, "answer", await ai.AnswerAsync(history, facts, ct), null, "вопрос ко мне → ответ", ct);
         }
         else
         {
-            await CommentOrQuestionAsync(run, history, ct);
+            // Моё сообщение перед репликами собеседника — вопрос? Тогда это ответ на него.
+            var myPrev = history.AsEnumerable().Reverse().SkipWhile(m => !m.FromMe).FirstOrDefault();
+            var branch = myPrev is not null && IsQuestion(myPrev.Text) ? "ответ на мой вопрос → комментарий" : "сообщение собеседника → комментарий";
+            await SendAsync(run, "comment", await ai.CommentAsync(history, facts, ct), null, branch, ct);
         }
     }
 
-    private async Task CommentOrQuestionAsync(Run run, List<StoredMessage> history, CancellationToken ct)
+    /// <summary>Замечание «я заметил…» по новостям; если новостей нет — комментарий по контексту.</summary>
+    private async Task RemarkAsync(Run run, List<StoredMessage> history, string branch, CancellationToken ct)
     {
-        if (Random.Shared.Next(2) == 0)
-            await SendAsync(run, "comment", await ai.CommentAsync(history, await FactsAsync(run.Chat.Id, ct), ct), null, ct);
+        var facts = await FactsAsync(run.Chat.Id, ct);
+        var digest = await news.GetAsync(ct);
+        if (digest is null)
+            await SendAsync(run, "comment", await ai.CommentAsync(history, facts, ct), null, $"{branch} (новостей нет — комментарий по контексту)", ct);
         else
-            await AskQuestionAsync(run, history, ct);
+            await SendAsync(run, "remark", await ai.RemarkAsync(history, facts, digest.Text, ct), null, $"{branch} ({digest.Source})", ct);
     }
 
-    /// <summary>Вопрос: по контексту (20 сообщений), по событиям/личности или из списка.</summary>
-    private async Task AskQuestionAsync(Run run, List<StoredMessage> history, CancellationToken ct)
+    /// <summary>Вопрос: по контексту (20 сообщений), по событиям/личности или из списка — по весам из настроек.</summary>
+    private async Task AskQuestionAsync(Run run, List<StoredMessage> history, AppSettings s, string branch, CancellationToken ct)
     {
         var facts = await FactsAsync(run.Chat.Id, ct);
         var template = await UnusedTemplateAsync(run.Chat.Id, ct);
-        var variant = Random.Shared.Next(template is null ? 2 : 3);
-        switch (variant)
+        var wList = template is null ? 0 : s.WeightList;
+        var total = s.WeightContext + s.WeightEvent + wList;
+        var pick = total == 0 ? 0 : Random.Shared.Next(total);
+        if (total == 0 || pick < s.WeightContext)
         {
-            case 0:
-                await SendAsync(run, "question_context", await ai.ContextQuestionAsync(history, facts, ct), null, ct);
-                break;
-            case 1:
-                await SendAsync(run, "question_event", await ai.EventQuestionAsync(history, facts, ct), null, ct);
-                break;
-            default:
-                await SendAsync(run, "question_list", await ai.RephraseTemplateAsync(template!.Text, history, ct), template.Id, ct);
-                break;
+            await SendAsync(run, "question_context", await ai.ContextQuestionAsync(history, facts, ct), null, $"{branch} по контексту", ct);
+        }
+        else if (pick < s.WeightContext + s.WeightEvent)
+        {
+            var cached = await news.CachedAsync(ct);
+            await SendAsync(run, "question_event", await ai.EventQuestionAsync(history, facts, cached, ct), null,
+                $"{branch} по событиям/личности{(cached is null ? "" : " (с новостями из кэша)")}", ct);
+        }
+        else
+        {
+            await SendAsync(run, "question_list", await ai.RephraseTemplateAsync(template!.Text, history, ct), template.Id,
+                $"{branch} из списка: «{template.Text}»", ct);
         }
     }
 
-    private async Task SendAsync(Run run, string kind, string text, int? templateId, CancellationToken ct)
+    private async Task SendAsync(Run run, string kind, string text, int? templateId, string branch, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(text)) return;
         var chat = run.Chat;
-        if (run.Scratch)
+        if (run.Mode.Preview)
         {
-            run.Result = new ChatRunResult(chat.Id, chat.Title, "preview", kind, text);
-            logger.LogInformation("PREVIEW {Kind} → {Chat}: {Text}", kind, chat.Title, text);
+            run.Result = new ChatRunResult(chat.Id, chat.Title, "preview", kind, text, Branch: branch);
+            logger.LogInformation("PREVIEW {Kind} → {Chat} [{Branch}]: {Text}", kind, chat.Title, branch, text);
             return;
         }
-        var dryRun = await SendAsync(chat, kind, text, templateId, ct);
-        run.Result = new ChatRunResult(chat.Id, chat.Title, dryRun ? "draft" : "sent", kind, text);
+        var dryRun = await SendAsync(chat, kind, text, templateId, branch, run.Mode.ForceSend, ct);
+        run.Result = new ChatRunResult(chat.Id, chat.Title, dryRun ? "draft" : "sent", kind, text, Branch: branch);
     }
 
     /// <summary>Черновик в Telegram (dry-run) или отправка в Instagram. Возвращает true для черновика.</summary>
-    public async Task<bool> SendAsync(TrackedChat chat, string kind, string text, int? templateId, CancellationToken ct)
+    public async Task<bool> SendAsync(
+        TrackedChat chat, string kind, string text, int? templateId, string? branch, bool forceSend, CancellationToken ct)
     {
-        var dryRun = await settings.IsDryRunAsync(ct);
+        var dryRun = !forceSend && await settings.IsDryRunAsync(ct);
         if (dryRun)
         {
-            await notifier.SendAsync($"📝 Черновик ({kind}) для {Notifier.ChatLink(chat.ThreadId, chat.Title)}:\n{Notifier.Esc(text)}", ct);
+            var why = branch is null ? "" : $"\n<i>{Notifier.Esc(branch)}</i>";
+            await notifier.SendAsync($"📝 Черновик ({kind}) для {Notifier.ChatLink(chat.ThreadId, chat.Title)}:{why}\n{Notifier.Esc(text)}", ct);
         }
         else
         {
@@ -169,24 +202,25 @@ public sealed class ChatService(
             var seq = await db.Messages.Where(m => m.ChatId == chat.Id).MaxAsync(m => (long?)m.Seq, ct) ?? 0;
             db.Messages.Add(new StoredMessage { ChatId = chat.Id, Seq = seq + 1, FromMe = true, Text = text });
         }
-        db.SentLog.Add(new SentLog { ChatId = chat.Id, Kind = kind, Text = text, QuestionTemplateId = templateId, DryRun = dryRun });
+        db.SentLog.Add(new SentLog { ChatId = chat.Id, Kind = kind, Text = text, QuestionTemplateId = templateId, DryRun = dryRun, Branch = branch });
         chat.LastActionAt = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
-        logger.LogInformation("{Mode} {Kind} → {Chat}: {Text}", dryRun ? "DRAFT" : "SENT", kind, chat.Title, text);
+        logger.LogInformation("{Mode} {Kind} → {Chat} [{Branch}]: {Text}", dryRun ? "DRAFT" : "SENT", kind, chat.Title, branch, text);
         return dryRun;
     }
 
-    /// <summary>Лимит в сутки и тихие часы. В dry-run черновики идут в Telegram всегда.</summary>
-    public async Task<bool> CanSendAsync(CancellationToken ct)
+    /// <summary>Тихие часы и лимит в сутки (настройки). Черновики (dry-run) идут в Telegram всегда. Null — можно.</summary>
+    private async Task<string?> LimitReasonAsync(AppSettings s, RunMode mode, CancellationToken ct)
     {
-        if (await settings.IsDryRunAsync(ct)) return true;
+        if (!mode.ForceSend && s.DryRun) return null;
         var hour = ai.LocalNow().Hour;
-        var quiet = _o.QuietHoursStart > _o.QuietHoursEnd
-            ? hour >= _o.QuietHoursStart || hour < _o.QuietHoursEnd
-            : hour >= _o.QuietHoursStart && hour < _o.QuietHoursEnd;
-        if (quiet) return false;
+        var quiet = s.QuietHoursStart > s.QuietHoursEnd
+            ? hour >= s.QuietHoursStart || hour < s.QuietHoursEnd
+            : hour >= s.QuietHoursStart && hour < s.QuietHoursEnd;
+        if (quiet) return $"тихие часы {s.QuietHoursStart}:00–{s.QuietHoursEnd}:00";
         var since = DateTimeOffset.UtcNow.AddDays(-1);
-        return await db.SentLog.CountAsync(x => x.SentAt >= since && !x.DryRun, ct) < _o.MaxMessagesPerDay;
+        var sent = await db.SentLog.CountAsync(x => x.SentAt >= since && !x.DryRun, ct);
+        return sent >= s.MaxMessagesPerDay ? $"дневной лимит {s.MaxMessagesPerDay} сообщений исчерпан" : null;
     }
 
     /// <summary>
